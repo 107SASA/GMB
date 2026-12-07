@@ -228,3 +228,21 @@ test('the audit reads only connected monthly audits and picks one per month', ()
   assert.match(block, /monthlyHistoryAudits\(/);
   assert.match(src, /previousAuditId: months\[0\]\?\.id \?\? null/, 'the report states the baseline it compared with');
 });
+
+test('fewer spots is never a win: judged over every spot searched', () => {
+  const kw = 'cupcakes kolkata';
+  /** Ranks per grid point (null = not in the top 20). */
+  const at = (ranks: Array<number | null>) => rows(GRID.flatMap((p, i) => searched(kw, ranks[i], [p])));
+  // #10 at 2 of 3 spots → #1 at 1 of 3: better average, but gone from a spot.
+  const [shrank] = compareMeasurements(at([10, 10, null]), at([1, null, null]));
+  assert.equal(shrank.change, 'stable');
+  assert.equal(shrank.positionsGained, 0);
+  assert.equal(shrank.note, 'Shows in 1 of 3 spots (was 2)');
+  // #5 at 1 of 3 → #6 at 3 of 3: slightly lower average, far more visible.
+  const [spread] = compareMeasurements(at([5, null, null]), at([6, 6, 6]));
+  assert.equal(spread.change, 'improved');
+  assert.ok(spread.positionsGained! > 1);
+  // Same spots: unchanged rule (average position).
+  const [same] = compareMeasurements(at([8, 8, null]), at([3, 3, null]));
+  assert.deepEqual([same.change, same.positionsGained], ['improved', 5]);
+});

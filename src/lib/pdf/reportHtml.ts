@@ -3,7 +3,7 @@ import type {
 } from '@/models/Audit';
 import { formatRank, rankBucket, resolveRankHeadline, resolveSuspensionRisk } from '@/services/audit/reportMath';
 import { getBrandLogoDataUri } from '@/lib/brandAsset';
-import { contentActivityLines, keywordRankingSummary } from '@/services/lifecycle/monthly';
+import { contentActivityLines, keywordRankingSummary, reviewFunnelSteps } from '@/services/lifecycle/monthly';
 import { areaVisibilityView } from '@/services/audit/areaVisibility';
 import { intelligenceView } from '@/services/seo/intelligenceView';
 import { formatProfileCompletionDisplay } from '@/lib/profileCompletion';
@@ -1114,6 +1114,67 @@ function renderIntelligence(tracking: any): string {
   </div>`;
 }
 
+const WORK_TYPE_PDF: Record<string, string> = { post: 'Google post', profile: 'Profile change', photo: 'Photo', review_reply: 'Review reply', review_request: 'Review requests' };
+const WORK_COLOR_PDF: Record<string, string> = { live: '#15803d', waiting: '#1d4ed8', not_live: '#b91c1c', discarded: '#64748b' };
+
+const TONE_PDF: Record<string, [string, string]> = { up: ['▲', '#15803d'], steady: ['●', '#94a3b8'], down: ['▼', '#b91c1c'] };
+
+/** "Your month with Growwmatics AI": what we did → results → next steps (monthly.ts buildMonthSummary). */
+function renderMonthSummary(sm: any): string {
+  const col = (title: string, body: string) => `<td style="width:33%;vertical-align:top;padding:0 8px;"><div style="font-size:9px;font-weight:800;text-transform:uppercase;color:#4f46e5;margin-bottom:5px;">${h(title)}</div>${body}</td>`;
+  const list = (items: string[]) => items.length ? `<ul style="margin:0;padding-left:14px;font-size:11px;color:#0f172a;">${items.map((x) => `<li style="margin-bottom:3px;">${h(x)}</li>`).join('')}</ul>` : '<p style="font-size:11px;color:#64748b;margin:0;">—</p>';
+  const results = (sm.results || []).length
+    ? (sm.results as any[]).map((x) => { const [icon, color] = TONE_PDF[x.tone] || ['•', '#334155']; return `<div style="font-size:11px;color:#0f172a;margin-bottom:3px;"><span style="color:${color};font-size:9px;">${icon}</span> ${h(x.text)}</div>`; }).join('')
+    : '<p style="font-size:11px;color:#64748b;margin:0;">Not enough measured data to compare yet.</p>';
+  return `<div style="background:#fff;border:2px solid #c7d2fe;border-radius:12px;padding:14px;margin-bottom:10px;break-inside:avoid;">
+    <div style="font-size:14px;font-weight:800;color:#0f172a;margin-bottom:8px;">Your month with Growwmatics AI</div>
+    <table style="width:100%;border-collapse:collapse;"><tr>${col('✅ What we did', list(sm.did || []))}${col('📈 Results', results)}${col('👉 Next steps', list(sm.next || []))}</tr></table>
+    ${(sm.owner || []).length ? `<div style="border-top:1px solid #e2e8f0;margin-top:10px;padding-top:8px;">
+      <div style="font-size:9px;font-weight:800;text-transform:uppercase;color:#4f46e5;margin-bottom:2px;">🤝 Your side this month</div>
+      <p style="font-size:9px;color:#64748b;margin:0 0 6px;">Results come from both of us. Here is what happened on your side, from what was done through Growwmatics AI.</p>
+      ${(sm.owner as any[]).map((x) => `<div style="font-size:11px;margin-bottom:4px;"><b style="color:${x.tone === 'done' ? '#15803d' : '#b91c1c'};">${x.tone === 'done' ? '✔' : '⚠'} ${h(x.text)}</b>${x.why ? `<div style="font-size:9px;color:#64748b;">${h(x.why)}</div>` : ''}</div>`).join('')}
+    </div>` : ''}
+  </div>`;
+}
+
+/** Review requests step by step (monthly.ts reviewFunnelSteps). */
+function renderReviewFunnel(f: any): string {
+  const steps = reviewFunnelSteps(f);
+  const top = Math.max(1, ...steps.map((x) => x.count));
+  const rows = steps.map((st) => `<tr><td style="font-size:11px;color:#0f172a;padding:3px 8px 3px 0;white-space:nowrap;">${h(st.label)}</td>
+    <td style="width:60%;padding:3px 8px;"><div style="background:#f1f5f9;border-radius:6px;height:8px;"><div style="background:${st.count ? '#4f46e5' : '#fca5a5'};border-radius:6px;height:8px;width:${Math.max(st.count ? 4 : 0, Math.round((st.count / top) * 100))}%;"></div></div></td>
+    <td style="font-size:11px;font-weight:700;color:${st.count ? '#0f172a' : '#b91c1c'};text-align:right;">${st.count}</td></tr>`).join('');
+  const extra = [
+    `New Google reviews this month, from anyone: ${f.newReviewsOnGoogle ?? 0}`,
+    f.failed ? `${f.failed} request(s) could not be delivered (wrong number or not on WhatsApp)` : '',
+    f.privateNotes ? `${f.privateNotes} unhappy customer(s) sent you a private note instead` : '',
+    'Wrote a Google review = their name matches a customer you asked (Google does not say who wrote a review)',
+  ].filter(Boolean).map((t) => `<p style="font-size:9px;color:#64748b;margin:2px 0 0;">${h(t)}</p>`).join('');
+  return `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:10px;break-inside:avoid;">
+    <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:6px;">Reviews: from request to Google review</div>
+    <table style="width:100%;border-collapse:collapse;">${rows}</table>${extra}
+  </div>`;
+}
+
+/** "Everything we did this month": one dated row per item with its result (monthly.ts buildWorkLog). */
+function renderWorkLog(log: any): string {
+  const c = log.counts || {};
+  const summary = [[c.live, 'live on Google'], [c.waiting, 'waiting for you'], [c.not_live, 'not applied'], [c.discarded, 'you chose to skip']]
+    .filter(([n]) => n > 0).map(([n, t]) => `${n} ${t}`).join(' · ');
+  const nl = (t: string) => h(t).replace(/\n/g, '<br/>');
+  const rows = (log.items || []).map((it: any) => `<tr style="border-top:1px solid #e2e8f0;vertical-align:top;">
+      <td style="padding:5px 6px 5px 0;white-space:nowrap;color:#64748b;">${it.at ? h(new Date(it.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })) : '—'}</td>
+      <td style="padding:5px 6px;"><div style="font-size:8px;font-weight:700;text-transform:uppercase;color:#94a3b8;">${h(WORK_TYPE_PDF[it.type] || it.type)}</div>${h(it.title)}${it.detail ? `<div style="font-size:9px;color:#94a3b8;">${h(it.detail)}</div>` : ''}</td>
+      <td style="padding:5px 6px;font-size:9px;color:#475569;">${it.before != null || it.after != null ? `<b>Before:</b> ${nl(String(it.before ?? ''))}<br/><b>${it.outcome === 'live' ? 'Now' : 'Proposed'}:</b> ${nl(String(it.after ?? ''))}` : '—'}</td>
+      <td style="padding:5px 0 5px 6px;font-weight:600;color:${WORK_COLOR_PDF[it.outcome] || '#334155'};">${h(it.outcomeText)}</td>
+    </tr>`).join('');
+  return `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:10px;">
+    <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:4px;">Everything we did for your profile this month (${(log.items || []).length})</div>
+    ${summary ? `<p style="font-size:11px;color:#64748b;margin:0 0 8px;">${h(summary)}</p>` : ''}
+    ${rows ? `<table style="width:100%;border-collapse:collapse;font-size:10px;color:#334155;"><thead><tr style="text-align:left;font-size:8px;text-transform:uppercase;color:#94a3b8;"><th style="padding:0 6px 4px 0;">Date</th><th style="padding:0 6px 4px;">What</th><th style="padding:0 6px 4px;">Details</th><th style="padding:0 0 4px 6px;">Result</th></tr></thead><tbody>${rows}</tbody></table>` : `<p style="font-size:11px;color:#64748b;margin:0;">Nothing was done for your profile through Growwmatics AI this period.</p>`}
+  </div>`;
+}
+
 function renderMonthly(m: any): string {
   if (!m) return '';
   const box = (title: string, body: string) => `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:10px;break-inside:avoid;"><div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:6px;">${h(title)}</div>${body}</div>`;
@@ -1126,6 +1187,9 @@ function renderMonthly(m: any): string {
       p(`Current ${m.performance?.currentPeriod || ''}${m.performance?.previousPeriod ? ` · previous ${m.performance.previousPeriod}` : ' · no earlier measured period'} — engagement measurements, not revenue.`);
   return `<div style="margin:14px 0;">
     <div style="font-size:14px;font-weight:800;color:#0f172a;margin-bottom:8px;">Monthly optimization report</div>
+    ${m.summary ? renderMonthSummary(m.summary) : ''}
+    ${m.reviewFunnel ? renderReviewFunnel(m.reviewFunnel) : ''}
+    ${m.workLog ? renderWorkLog(m.workLog) : ''}
     ${m.issueProgress ? [
       box(`Fixed since last report (${m.issueProgress.fixed.length})`, (m.issueProgress.fixed.length ? li(m.issueProgress.fixed.map((x: any) => `${x.title} — ${x.how}`)) : p('Nothing from last report is fixed yet.')) + (m.improved?.length ? p(`Measured: ${m.improved.join(' · ')}`) : '')),
       box(`New this month (${m.issueProgress.added.length})`, m.issueProgress.added.length ? li(m.issueProgress.added.map((x: any) => x.title)) : p('No new issues found.')),

@@ -149,9 +149,25 @@ export function compareMeasurements(prev: KeywordMeasurement[] | null | undefine
     if (!wasFound && !isFound) return { ...base, change: 'stable' as const };
     if (!wasFound && isFound) return { ...base, change: 'improved' as const, note: 'Now in the top 20' };
     if (wasFound && !isFound) return { ...base, change: 'declined' as const, note: 'No longer in the top 20' };
-    const d = round1((p.avgRank as number) - (c.avgRank as number));
-    return { ...base, positionsGained: d, change: d >= 1 ? 'improved' as const : d <= -1 ? 'declined' as const : 'stable' as const };
+    // Found at the same number of spots: the average position says it all.
+    if (p.foundCount === c.foundCount) {
+      const d = round1((p.avgRank as number) - (c.avgRank as number));
+      return { ...base, positionsGained: d, change: d >= 1 ? 'improved' as const : d <= -1 ? 'declined' as const : 'stable' as const };
+    }
+    // Found at more or fewer spots: judge over every spot searched, so a
+    // better average from showing up in fewer places is never called a win
+    // (#10 at 2 of 3 spots → #1 at 1 of 3 is about the same, not "up 9").
+    const d = round1(visibilityRank(p) - visibilityRank(c));
+    const spots = `Shows in ${c.foundCount} of ${c.okCount} spots (was ${p.foundCount})`;
+    return { ...base, positionsGained: Math.abs(d) < 1 ? 0 : d, change: d >= 1 ? 'improved' as const : d <= -1 ? 'declined' as const : 'stable' as const, note: spots };
   });
+}
+
+/** Position counted over every spot searched, "not in the top 20" as #21. */
+export function visibilityRank(m: KeywordMeasurement): number {
+  const n = m.okCount || 1;
+  const found = m.avgRank != null ? m.foundCount : 0;
+  return ((m.avgRank ?? 0) * found + 21 * (n - found)) / n;
 }
 
 /**

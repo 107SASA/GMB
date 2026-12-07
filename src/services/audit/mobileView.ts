@@ -3,7 +3,7 @@ import {
   isLegacyAudit, rankLabel, rankingStatRows, reviewDisplay, suspensionDisplay, toRankValue, type RankValue,
 } from './reportDisplay';
 import { resolveSuspensionRisk } from './reportMath';
-import { contentActivityLines, keywordRankingSummary } from '@/services/lifecycle/monthly';
+import { contentActivityLines, keywordRankingSummary, reviewFunnelSteps } from '@/services/lifecycle/monthly';
 
 /**
  * The report as the mobile app shows it — computed on the server from the
@@ -38,6 +38,12 @@ export interface MobileReportView {
   suspension: { level: string; note: string };
   monthly: null | {
     period: { start: string; end: string };
+    /** The month in three parts (what we did / results / next steps); null on older reports. */
+    summary: null | { did: string[]; results: string[]; next: string[]; owner: string[] };
+    /** Review requests step by step: "Asked for a review: 17"; [] on older reports. */
+    reviewFunnel: string[];
+    /** Everything done this month, one line per item: "5 Nov · Google post · title — Published on Google"; [] on older reports. */
+    workLog: string[];
     changes: string[];
     growwmatics: string[];
     owner: string[];
@@ -107,6 +113,22 @@ export function buildMobileReportView(audit: { auditData?: any; auditKind?: stri
   const m = d.monthly;
   const monthly: MobileReportView['monthly'] = m ? {
     period: m.period,
+    summary: m.summary ? {
+      did: m.summary.did || [],
+      results: (m.summary.results || []).map((x: any) => `${x.tone === 'up' ? '▲' : x.tone === 'down' ? '▼' : '●'} ${x.text}`),
+      next: m.summary.next || [],
+      owner: (m.summary.owner || []).map((x: any) => `${x.tone === 'done' ? '✔' : '⚠'} ${x.text}${x.why ? ` — ${x.why}` : ''}`),
+    } : null,
+    reviewFunnel: m.reviewFunnel ? [
+      ...reviewFunnelSteps(m.reviewFunnel).map((st) => `${st.label}: ${st.count}`),
+      `New Google reviews this month, from anyone: ${m.reviewFunnel.newReviewsOnGoogle ?? 0}`,
+    ] : [],
+    workLog: (m.workLog?.items || []).map((it: any) => {
+      const when = it.at ? new Date(it.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }) : '—';
+      const type = ({ post: 'Google post', profile: 'Profile change', photo: 'Photo', review_reply: 'Review reply', review_request: 'Review requests' } as Record<string, string>)[it.type] || it.type;
+      const change = it.before != null || it.after != null ? ` (${String(it.before).replace(/\n/g, '; ')} → ${String(it.after).replace(/\n/g, '; ')})` : '';
+      return `${when} · ${type} · ${it.title}${change} — ${it.outcomeText}`;
+    }),
     changes: (m.changes || []).map((c: any) => `${c.what}: ${c.previous} → ${c.current} (${c.actor === 'Unknown' ? 'not recorded' : c.actor === 'Owner' ? 'you' : 'Growwmatics AI'})`),
     growwmatics: (m.growwmaticsOptimized || []).map((x: any) => `${x.count} ${x.what}`),
     owner: (m.ownerOptimized || []).map((x: any) => `${x.count} ${x.what}`),

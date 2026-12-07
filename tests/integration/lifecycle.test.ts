@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMonthlyReport, comparePerformance, composeMonthlyWhatsApp, diffGbpSnapshots, type ExecutionRecords } from '../../src/services/lifecycle/monthly.ts';
+import { buildMonthlyReport, buildWorkLog, isMeaningfulCountChange, isNoiseRow, reviewFunnelSteps, comparePerformance, composeMonthlyWhatsApp, diffGbpSnapshots, type ExecutionRecords } from '../../src/services/lifecycle/monthly.ts';
 import { deriveActionStatus } from '../../src/services/lifecycle/actions.ts';
 import { buildWeeklySummary, isoWeekKey, type WeeklyInput } from '../../src/services/lifecycle/weekly.ts';
 import { lifecycleOf, monthKey } from '../../src/services/lifecycle/period.ts';
@@ -215,4 +215,139 @@ test('comparison: ranking improvement only on identical searches', () => {
   assert.deepEqual(better.rows.slice(0, 3).map((r) => r.change), ['better', 'better', 'better']);
   const changed = compareAudits(b, { ...b, auditId: 'c', kind: 'monthly', keywords: ['k1', 'k3'] });
   assert.ok(changed.rows.slice(0, 3).every((r) => r.change === 'not_comparable'));
+});
+
+// ── Work log: everything done this month, item by item ─────────────────────
+test('work log lists every post, profile change, photo, reply and request with its result', () => {
+  const ex: ExecutionRecords = {
+    ...noEx(),
+    reviewRequests: { sent: 3, failed: 1, sentAt: ['2026-11-20T10:00:00Z', '2026-11-22T10:00:00Z', '2026-11-21T10:00:00Z'] },
+    detail: {
+      posts: [
+        { at: '2026-11-06T07:00:00Z', title: 'PHP development', keyword: 'php development kolkata', status: 'published', liveWriteApplied: true },
+        { at: '2026-11-25T07:00:00Z', title: 'Local partner', status: 'failed', liveWriteApplied: null, reason: 'fetch failed' },
+        { at: '2026-11-12T07:00:00Z', title: 'This week', status: 'draft', liveWriteApplied: null },
+      ],
+      profileChanges: [
+        { at: '2026-11-06T10:00:00Z', what: 'Business description', before: 'Old', after: 'New', status: 'BLOCKED', reason: 'Promotional language is not allowed.', byOwner: false },
+        { at: '2026-11-19T10:00:00Z', what: 'Services', before: '• A', after: '• A\n• B', status: 'BLOCKED', reason: 'Discarded by you. Nothing was sent to Google.', byOwner: false },
+        { at: '2026-11-20T10:00:00Z', what: 'Opening hours', before: 'Mon 9–6', after: 'Mon 9–8', status: 'VERIFIED', byOwner: true },
+        { at: '2026-11-21T10:00:00Z', what: 'Additional categories', before: 'x', after: 'y', status: 'PROPOSED', byOwner: false },
+      ],
+      photos: [{ at: '2026-11-15T10:00:00Z', category: 'COVER' }],
+      replies: [{ at: '2026-11-16T10:00:00Z', rating: 5, by: 'growwmatics_auto' }],
+    },
+  };
+  const log = buildWorkLog(ex)!;
+  assert.equal(log.items.length, 10);
+  assert.deepEqual(log.counts, { live: 5, waiting: 2, not_live: 2, discarded: 1 });
+  // Dated, oldest first.
+  assert.deepEqual(log.items.map((i) => i.at!.slice(0, 10)), [...log.items.map((i) => i.at!.slice(0, 10))].sort());
+  const desc = log.items.find((i) => i.title === 'Business description')!;
+  assert.equal(desc.outcome, 'not_live');
+  assert.match(desc.outcomeText, /Promotional language/);
+  assert.equal(desc.before, 'Old');
+  assert.equal(log.items.find((i) => i.title === 'Services')!.outcome, 'discarded');
+  assert.equal(log.items.find((i) => i.title === 'Opening hours')!.outcomeText, 'Live on Google');
+  assert.match(log.items.find((i) => i.title === 'Local partner')!.outcomeText, /fetch failed/);
+  assert.equal(log.items.find((i) => i.type === 'photo')!.title, 'Cover photo');
+  const req = log.items.find((i) => i.type === 'review_request')!;
+  assert.equal(req.title, '3 review requests sent on WhatsApp');
+  assert.equal(req.at, '2026-11-22T10:00:00Z');
+});
+
+test('work log is absent for records collected before item details existed', () => {
+  assert.equal(buildWorkLog(noEx()), null);
+  const m = buildMonthlyReport({ periodStart: '2026-09-01T00:00:00Z', periodEnd: '2026-10-01T00:00:00Z', previousAuditId: 'a1', baselineAuditId: 'a0', prevData: {}, curData: {}, executions: noEx(), actions: [] });
+  assert.equal(m.workLog, null);
+});
+
+// ── Month summary: small changes are "about the same", real ones are shown ─
+test('meaningful change needs 5+ and 15%+', () => {
+  assert.equal(isMeaningfulCountChange(10, 9), false);
+  assert.equal(isMeaningfulCountChange(54, 47), false); // -13%
+  assert.equal(isMeaningfulCountChange(440, 513), true); // +17%
+  assert.equal(isMeaningfulCountChange(0, 6), true);
+  assert.equal(isMeaningfulCountChange(2, 4), false);
+  assert.equal(isNoiseRow({ metric: 'Average position where found', before: '#11.5', after: '#12' }), true);
+  assert.equal(isNoiseRow({ metric: 'Average position where found', before: '#11', after: '#14' }), false);
+  assert.equal(isNoiseRow({ metric: 'Google rating', before: '3.7★', after: '3.6★' }), true);
+});
+
+test('month summary: what we did, results wins-first, next steps', () => {
+  const prev = { performanceBaseline: { status: 'verified', periodStart: '2026-10-05', periodEnd: '2026-11-01', calls: 10, websiteClicks: 21, directionRequests: 54, profileViews: 440 } };
+  const cur = { performanceBaseline: { status: 'verified', periodStart: '2026-11-04', periodEnd: '2026-12-01', calls: 9, websiteClicks: 19, directionRequests: 30, profileViews: 513 } };
+  const ex: ExecutionRecords = {
+    ...noEx(),
+    detail: {
+      posts: [
+        { at: '2026-11-06T07:00:00Z', title: 'A', status: 'published', liveWriteApplied: true },
+        { at: '2026-11-08T07:00:00Z', title: 'B', status: 'published', liveWriteApplied: true },
+        { at: '2026-11-12T07:00:00Z', title: 'C', status: 'draft', liveWriteApplied: null },
+      ],
+      profileChanges: [{ at: '2026-11-20T10:00:00Z', what: 'Services', before: 'x', after: 'y', status: 'PROPOSED', byOwner: false }],
+      photos: [],
+      replies: [],
+    },
+  };
+  const m = buildMonthlyReport({ periodStart: '2026-11-04T00:00:00Z', periodEnd: '2026-12-04T00:00:00Z', previousAuditId: 'a1', baselineAuditId: 'a0', prevData: prev, curData: cur, executions: ex, actions: [] });
+  const sm = m.summary!;
+  assert.ok(sm.did.includes('2 Google posts published on your profile'));
+  assert.ok(sm.did.includes('1 more profile improvement prepared for you'));
+  const tones = sm.results.map((r) => r.tone);
+  assert.deepEqual(tones, [...tones].sort((a, b) => ({ up: 0, steady: 1, down: 2 }[a] - { up: 0, steady: 1, down: 2 }[b])));
+  assert.ok(sm.results.some((r) => r.tone === 'up' && /Profile views: 440 → 513/.test(r.text)));
+  assert.ok(sm.results.some((r) => r.tone === 'steady' && /^Calls: 9 — about the same/.test(r.text)));
+  assert.ok(sm.results.some((r) => r.tone === 'down' && /Direction requests: 54 → 30/.test(r.text)));
+  assert.ok(sm.next[0].startsWith('Approve 1 suggested improvement'));
+  assert.ok(sm.next.some((x) => /review requests/.test(x)));
+  // Calls 10 → 9 is not listed as a decline any more.
+  assert.ok(!m.declined.some((l) => l.startsWith('Calls')));
+  assert.ok(m.declined.some((l) => l.startsWith('Direction requests')));
+});
+
+test('owner side: what they did and what held results back', () => {
+  const ex: ExecutionRecords = {
+    ...noEx(),
+    newReviews: [{ at: '2026-11-10T00:00:00Z', rating: 4, replied: false }],
+    detail: {
+      posts: [{ at: '2026-11-12T07:00:00Z', title: 'Draft', status: 'draft', liveWriteApplied: null }],
+      profileChanges: [
+        { at: '2026-11-05T10:00:00Z', what: 'Services', before: 'a', after: 'b', status: 'BLOCKED', reason: 'Discarded by you. Nothing was sent to Google.', byOwner: false },
+        { at: '2026-11-06T10:00:00Z', what: 'Opening hours', before: 'a', after: 'b', status: 'VERIFIED', byOwner: false },
+        { at: '2026-11-10T10:00:00Z', what: 'Additional categories', before: 'a', after: 'b', status: 'PROPOSED', byOwner: false },
+      ],
+      photos: [],
+      replies: [],
+    },
+  };
+  const m = buildMonthlyReport({ periodStart: '2026-11-04T00:00:00Z', periodEnd: '2026-12-04T00:00:00Z', previousAuditId: 'a1', baselineAuditId: 'a0', prevData: {}, curData: {}, executions: ex, actions: [] });
+  const owner = m.summary!.owner!;
+  const text = owner.map((x) => `${x.tone}:${x.text}`);
+  // Done first, then missed.
+  assert.equal(owner[0].tone, 'done');
+  assert.ok(text.includes('done:You approved 1 profile improvement — now live on Google'));
+  assert.ok(text.some((t) => t.startsWith('missed:No review requests were sent through Growwmatics AI')));
+  assert.ok(text.includes('missed:1 new review still without a reply'));
+  assert.ok(text.includes('missed:You chose not to apply one of our improvements (services)'));
+  assert.ok(text.includes('missed:1 improvement still waiting for your approval (the oldest for 23 days)'));
+  assert.ok(text.includes('missed:1 post waiting for your review'));
+  assert.ok(text.includes('missed:No new photos were added through Growwmatics AI this month'));
+  assert.ok(owner.filter((x) => x.tone === 'missed').every((x) => x.why));
+  // And it reaches the WhatsApp.
+  assert.match(composeMonthlyWhatsApp(m, 'Test Biz', 'https://x.y/r'), /Needs you: no review requests were sent/);
+});
+
+test('review funnel: steps, owner side and WhatsApp line', () => {
+  const funnel = { customersAdded: 20, asked: 17, delivered: 16, read: 13, clicked: 7, starsTapped: 2, privateNotes: 1, failed: 1, matched: [{ at: '2026-11-20T00:00:00Z', rating: 5, name: 'Priya S' }] };
+  const ex: ExecutionRecords = { ...noEx(), reviewFunnel: funnel, newReviews: [{ at: '2026-11-20T00:00:00Z', rating: 5, replied: true }, { at: '2026-11-25T00:00:00Z', rating: 4, replied: true }] };
+  const m = buildMonthlyReport({ periodStart: '2026-11-04T00:00:00Z', periodEnd: '2026-12-04T00:00:00Z', previousAuditId: 'a1', baselineAuditId: 'a0', prevData: {}, curData: {}, executions: ex, actions: [] });
+  assert.equal(m.reviewFunnel!.newReviewsOnGoogle, 2);
+  assert.deepEqual(reviewFunnelSteps(m.reviewFunnel).map((s) => s.count), [20, 17, 16, 13, 7, 1]);
+  assert.ok(m.summary!.results.some((r) => /2 new Google reviews \(average 4.5★\) — 1 from customers you asked/.test(r.text)));
+  assert.ok(m.summary!.owner!.some((x) => x.tone === 'done' && x.text === 'You asked 17 customers for a review — 7 opened the review link, 1 wrote one on Google'));
+  assert.match(composeMonthlyWhatsApp(m, 'Biz', 'https://x.y/r'), /Review requests: 17 customers asked → 7 opened the link → 1 wrote a review/);
+  // Nobody asked: said plainly.
+  const none = buildMonthlyReport({ periodStart: '2026-11-04T00:00:00Z', periodEnd: '2026-12-04T00:00:00Z', previousAuditId: 'a1', baselineAuditId: 'a0', prevData: {}, curData: {}, executions: { ...noEx(), reviewFunnel: { ...funnel, customersAdded: 0, asked: 0, delivered: 0, read: 0, clicked: 0, starsTapped: 0, privateNotes: 0, failed: 0, matched: [] } }, actions: [] });
+  assert.ok(none.summary!.owner!.some((x) => x.tone === 'missed' && x.text.startsWith('No customers were added and no one was asked for a review this month')));
 });

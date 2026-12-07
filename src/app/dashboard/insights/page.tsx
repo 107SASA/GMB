@@ -18,6 +18,8 @@ interface InsightsData {
   connected: boolean;
   needsSync?: boolean;
   lastSyncAt?: string | null;
+  /** Last day Google has reported (YYYY-MM-DD); every period ends here. */
+  dataThrough?: string;
   googleEmail?: string | null;
   summary?: {
     totalViews: number;
@@ -71,6 +73,7 @@ interface InsightsData {
     lastMonthLabel: string;
     thisMonthDaysCounted: number;
     lastMonthDaysCounted: number;
+    daysCompared?: number;
     metrics: { key: string; label: string; current: number; previous: number; change: number | null }[];
   };
 }
@@ -307,7 +310,7 @@ export default function InsightsPage() {
     );
   }
 
-  const { summary, changes, timeSeries = [], searchData, googleEmail, needsSync, lastSyncAt, monthComparison, available, viewBreakdown } = data;
+  const { summary, changes, timeSeries = [], searchData, googleEmail, needsSync, lastSyncAt, dataThrough, monthComparison, available, viewBreakdown } = data;
   const breakdownTotal = viewBreakdown
     ? viewBreakdown.searchMobile + viewBreakdown.searchDesktop + viewBreakdown.mapsMobile + viewBreakdown.mapsDesktop
     : 0;
@@ -383,6 +386,9 @@ export default function InsightsPage() {
             {/* Last sync time */}
             <span className="text-xs text-outline">
               Last synced {relativeTime(lastSyncAt)}
+              {dataThrough && (
+                <> · Google data up to {new Date(`${dataThrough}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })} (Google reports a few days late)</>
+              )}
             </span>
           </div>
         </div>
@@ -599,11 +605,13 @@ export default function InsightsPage() {
             <div className="flex items-baseline justify-between flex-wrap gap-2 mb-1">
               <h3 className="font-bold text-on-surface">This Month vs Last Month</h3>
               <p className="text-xs text-outline">
-                {monthComparison.thisMonthLabel} ({monthComparison.thisMonthDaysCounted}d so far) vs {monthComparison.lastMonthLabel}
+                {monthComparison.daysCompared
+                  ? `Days 1–${monthComparison.daysCompared}: ${monthComparison.thisMonthLabel} vs ${monthComparison.lastMonthLabel}`
+                  : `${monthComparison.thisMonthLabel} (${monthComparison.thisMonthDaysCounted}d so far) vs ${monthComparison.lastMonthLabel}`}
               </p>
             </div>
             <p className="text-xs text-outline mb-5">
-              This month is still in progress — expect the current column to catch up as the month completes.
+              Same days of each month, up to the last day Google has reported, so the two columns are a fair match.
             </p>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">

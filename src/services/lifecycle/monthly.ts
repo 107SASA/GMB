@@ -45,6 +45,149 @@ export interface ExecutionRecords {
   newReviews: Array<{ at: string; rating: number; replied: boolean | null }>;
   /** Weekly content-engine posts due in the period (Sep 2026; absent on older records). */
   content?: ContentActivity;
+  /** The review-request funnel for the period (Dec 2026; absent on older records). */
+  reviewFunnel?: ReviewFunnel;
+  /**
+   * Item-level records for the work log (Dec 2026; absent on older records).
+   * Values are already readable text (collect.ts formats Google's shapes).
+   */
+  detail?: {
+    posts: Array<{ at: string; title: string; keyword?: string | null; status: string; liveWriteApplied: boolean | null; reason?: string | null }>;
+    profileChanges: Array<{ at: string; what: string; before: string; after: string; status: string; reason?: string | null; byOwner: boolean }>;
+    photos: Array<{ at: string; category?: string | null }>;
+    replies: Array<{ at: string | null; rating: number | null; by: 'growwmatics_auto' | 'growwmatics_owner_approved' }>;
+  };
+}
+
+/**
+ * Review requests, step by step, for one period. Every number is a count of
+ * request records; `matched` are new Google reviews whose name matches a
+ * customer asked before the review was posted (Google does not say who wrote
+ * a review, so this is a name match, labelled as such — never a guess).
+ */
+export interface ReviewFunnel {
+  /** Customers added to Growwmatics AI in the period (the owner's list). */
+  customersAdded: number;
+  /** Customers sent a review request in the period. */
+  asked: number;
+  delivered: number;
+  read: number;
+  /** Opened the review page from the message. */
+  clicked: number;
+  /** Tapped a star rating on our review page. */
+  starsTapped: number;
+  /** Unhappy customers who sent a private note instead (shown to the owner only). */
+  privateNotes: number;
+  /** Could not be delivered (wrong number, not on WhatsApp, …). */
+  failed: number;
+  /** New Google reviews whose name matches a customer asked earlier. */
+  matched: Array<{ at: string; rating: number | null; name: string }>;
+}
+
+/** "Rahul K. Sharma" → ["rahul","k","sharma"] — letters only, lower case. */
+const nameTokens = (s: unknown) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
+
+/**
+ * Same person by name: identical full names, or the same first name (3+
+ * letters) where any surname given on both sides agrees (or is an initial of it).
+ */
+export function sameCustomerName(a: unknown, b: unknown): boolean {
+  const x = nameTokens(a);
+  const y = nameTokens(b);
+  if (!x.length || !y.length) return false;
+  if (x.join(' ') === y.join(' ')) return true;
+  if (x[0] !== y[0] || x[0].length < 3) return false;
+  const lx = x.length > 1 ? x[x.length - 1] : null;
+  const ly = y.length > 1 ? y[y.length - 1] : null;
+  if (!lx || !ly) return true;
+  return lx === ly || (lx.length === 1 && ly.startsWith(lx)) || (ly.length === 1 && lx.startsWith(ly));
+}
+
+/** One line of "everything done this month": what, when, and where it ended up. */
+export interface WorkItem {
+  at: string | null;
+  type: 'post' | 'profile' | 'photo' | 'review_reply' | 'review_request';
+  title: string;
+  detail?: string;
+  before?: string;
+  after?: string;
+  /** live = on Google now; waiting = needs the owner; not_live = stopped / failed; discarded = owner said no. */
+  outcome: 'live' | 'waiting' | 'not_live' | 'discarded';
+  outcomeText: string;
+}
+
+export interface WorkLog {
+  counts: { live: number; waiting: number; not_live: number; discarded: number };
+  items: WorkItem[];
+}
+
+const DISCARDED = /discarded by you/i;
+
+function profileOutcome(status: string, reason?: string | null): Pick<WorkItem, 'outcome' | 'outcomeText'> {
+  switch (status) {
+    case 'VERIFIED': return { outcome: 'live', outcomeText: 'Live on Google' };
+    case 'APPLIED': return { outcome: 'live', outcomeText: 'Sent to Google — waiting for Google to confirm' };
+    case 'PROPOSED': return { outcome: 'waiting', outcomeText: 'Ready — waiting for your approval' };
+    case 'APPROVED':
+    case 'EXECUTING': return { outcome: 'waiting', outcomeText: 'Approved — being applied' };
+    case 'REVERTED': return { outcome: 'not_live', outcomeText: 'Rolled back — the previous value was restored' };
+    case 'UNRESOLVED': return { outcome: 'not_live', outcomeText: 'Sent, but Google did not confirm — needs checking' };
+    case 'CONFLICT': return { outcome: 'not_live', outcomeText: 'Not applied — the profile changed on Google first' };
+    case 'BLOCKED':
+      if (DISCARDED.test(reason || '')) return { outcome: 'discarded', outcomeText: 'You chose not to apply it' };
+      return { outcome: 'not_live', outcomeText: `Not applied — ${reason || 'stopped before it reached Google'}` };
+    case 'FAILED': return { outcome: 'not_live', outcomeText: `Google did not accept it${reason ? ` — ${reason}` : ''}` };
+    default: return { outcome: 'not_live', outcomeText: 'Not applied' };
+  }
+}
+
+function postOutcome(p: { status: string; liveWriteApplied: boolean | null; reason?: string | null }): Pick<WorkItem, 'outcome' | 'outcomeText'> {
+  if (p.status === 'published' && p.liveWriteApplied === true) return { outcome: 'live', outcomeText: 'Published on Google' };
+  if (p.status === 'draft') return { outcome: 'waiting', outcomeText: 'Saved as a draft — waiting for your review' };
+  if (p.status === 'scheduled' || p.status === 'approved' || p.status === 'publishing') return { outcome: 'waiting', outcomeText: 'Scheduled' };
+  if (p.status === 'failed') return { outcome: 'not_live', outcomeText: `Not published${p.reason ? ` — ${p.reason}` : ''}` };
+  if (p.status === 'blocked') return { outcome: 'not_live', outcomeText: 'Not published — Google posting was off' };
+  return { outcome: 'not_live', outcomeText: 'Not published' };
+}
+
+const REPLY_BY: Record<string, string> = { growwmatics_auto: 'Replied automatically', growwmatics_owner_approved: 'Reply you approved, posted for you' };
+
+/**
+ * Everything done for the profile this period, item by item and dated:
+ * posts, profile changes (with before → after and where each ended up),
+ * photos, review replies and review requests. Built only from records;
+ * returns null for records collected before item details existed.
+ */
+export function buildWorkLog(ex: ExecutionRecords): WorkLog | null {
+  if (!ex.detail) return null;
+  const items: WorkItem[] = [];
+  for (const p of ex.detail.posts) {
+    items.push({ at: p.at, type: 'post', title: p.title || 'Google post', detail: p.keyword ? `Keyword: ${p.keyword}` : undefined, ...postOutcome(p) });
+  }
+  for (const c of ex.detail.profileChanges) {
+    items.push({ at: c.at, type: 'profile', title: c.what, detail: c.byOwner ? 'Entered by you' : 'Suggested by Growwmatics AI', before: c.before, after: c.after, ...profileOutcome(c.status, c.reason) });
+  }
+  for (const ph of ex.detail.photos) {
+    items.push({ at: ph.at, type: 'photo', title: ph.category && ph.category !== 'ADDITIONAL' ? `${ph.category.charAt(0)}${ph.category.slice(1).toLowerCase()} photo` : 'Photo', outcome: 'live', outcomeText: 'Published on Google' });
+  }
+  for (const r of ex.detail.replies) {
+    items.push({ at: r.at, type: 'review_reply', title: `Reply to a ${r.rating ? `${r.rating}★ ` : ''}review`, outcome: 'live', outcomeText: REPLY_BY[r.by] || 'Reply posted' });
+  }
+  const sentAt = ex.reviewRequests.sentAt || [];
+  if (ex.reviewRequests.sent > 0) {
+    items.push({
+      at: sentAt.length ? [...sentAt].sort().slice(-1)[0] : null,
+      type: 'review_request',
+      title: `${ex.reviewRequests.sent} review request${ex.reviewRequests.sent === 1 ? '' : 's'} sent on WhatsApp`,
+      detail: ex.reviewRequests.failed ? `${ex.reviewRequests.failed} could not be delivered` : undefined,
+      outcome: 'live',
+      outcomeText: 'Sent',
+    });
+  }
+  items.sort((a, b) => (a.at || '').localeCompare(b.at || ''));
+  const counts = { live: 0, waiting: 0, not_live: 0, discarded: 0 };
+  for (const i of items) counts[i.outcome]++;
+  return { counts, items };
 }
 
 /**
@@ -242,6 +385,12 @@ export interface MonthlyReport {
   reviews: ReviewActivity;
   /** Weekly content execution (null when no content-engine posts were due this period). */
   contentActivity: ContentActivity | null;
+  /** Every item done this period, dated, with where it ended up (absent on older reports). */
+  workLog?: WorkLog | null;
+  /** The month in three parts — what we did, results, next steps — shown first everywhere (absent on older reports). */
+  summary?: MonthSummary;
+  /** Review requests step by step, with all new Google reviews for scale (absent on older reports). */
+  reviewFunnel?: (ReviewFunnel & { newReviewsOnGoogle: number }) | null;
   profileHealth: { completionPercentage: number | null; scope: string | null; missing: string[]; unknown: number };
   planCompleted: PlanActionView[];
   planPending: PlanActionView[];
@@ -390,6 +539,214 @@ export function buildIssueProgress(prevFindings: any[] | null | undefined, curFi
   return { fixed, added, stillOpen };
 }
 
+// ── Month summary: what we did → results → next steps ─────────────────────
+
+/**
+ * A count change worth calling better or worse: at least 5 and at least 15%
+ * (10 → 9 calls is normal week-to-week noise, not a decline). From 0, any
+ * change of 5 or more counts.
+ */
+export function isMeaningfulCountChange(prev: number | null | undefined, cur: number | null | undefined): boolean {
+  if (prev == null || cur == null) return false;
+  const d = Math.abs(cur - prev);
+  if (d < 5) return false;
+  return prev === 0 ? true : d / prev >= 0.15;
+}
+
+const firstNumber = (s: unknown): number | null => {
+  const m = String(s ?? '').match(/-?\d+(?:\.\d+)?/);
+  return m ? Number(m[0]) : null;
+};
+
+/** A better/worse comparison row that is really "about the same". */
+export function isNoiseRow(r: { metric: string; before: string; after: string }): boolean {
+  const a = firstNumber(r.before);
+  const b = firstNumber(r.after);
+  if (a == null || b == null) return false;
+  if (/position/i.test(r.metric)) return Math.abs(b - a) < 1;
+  if (/rating/i.test(r.metric)) return Math.abs(b - a) < 0.2;
+  if (/calls|clicks|direction/i.test(r.metric)) return !isMeaningfulCountChange(a, b);
+  return false;
+}
+
+export interface MonthSummary {
+  /** Work done this month, biggest first: "10 Google posts published". */
+  did: string[];
+  /** Measured results, wins first. tone: up = better, steady = about the same, down = worse. */
+  results: Array<{ text: string; tone: 'up' | 'steady' | 'down' }>;
+  /** What happens next — what the owner can do, and what keeps running. */
+  next: string[];
+  /**
+   * The owner's side of the month: what they did (done) and what they didn't
+   * that holds results back (missed), each with why it matters. Facts from
+   * records only — never a guess about what they did outside Growwmatics AI.
+   */
+  owner?: Array<{ text: string; why?: string; tone: 'done' | 'missed' }>;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** " around your shop" / " in Jadavpur" — where a ranking was measured. */
+const whereText = (area?: string | null) => !area ? '' : /address/i.test(area) ? ' around your shop' : ` in ${area.split(',')[0]}`;
+
+/**
+ * The three-part month summary every monthly report opens with. Built only
+ * from the report's own measured rows and execution records; small changes
+ * are "about the same", real declines are shown, nothing is estimated.
+ */
+export function buildMonthSummary(m: MonthlyReport): MonthSummary {
+  // What we did — from the item-level work log when present, else the counts.
+  const did: string[] = [];
+  const log = m.workLog;
+  if (log) {
+    const live = (t: WorkItem['type']) => log.items.filter((i) => i.type === t && i.outcome === 'live').length;
+    const posts = live('post');
+    const profile = live('profile');
+    const photos = live('photo');
+    const replies = live('review_reply');
+    const prepared = log.items.filter((i) => i.type === 'profile' && i.outcome !== 'live').length;
+    if (posts) did.push(`${plural(posts, 'Google post')} published on your profile`);
+    if (profile) did.push(`${plural(profile, 'profile update')} made live on Google`);
+    if (prepared) did.push(`${plural(prepared, 'more profile improvement')} prepared for you`);
+    if (photos) did.push(`${plural(photos, 'photo')} added to Google`);
+    if (replies) did.push(`${plural(replies, 'review reply', 'review replies')} posted`);
+  } else {
+    for (const x of m.growwmaticsOptimized) did.push(`${x.count} ${x.what.charAt(0).toLowerCase()}${x.what.slice(1)}`);
+  }
+  if (m.reviews.reviewRequestsSent) did.push(`${plural(m.reviews.reviewRequestsSent, 'review request')} sent to your customers`);
+  const tracked = m.keywordRankings?.rows.length ?? 0;
+  if (tracked) did.push(`${plural(tracked, 'Google search', 'Google searches')} tracked for your ranking`);
+
+  // Results — Google performance, rankings, reviews.
+  const results: MonthSummary['results'] = [];
+  if (m.performance.status === 'compared') {
+    for (const r of m.performance.rows) {
+      if (r.previous == null || r.current == null) continue;
+      const pctText = r.pctChange != null ? ` (${r.pctChange > 0 ? '+' : ''}${Math.round(r.pctChange)}%)` : '';
+      if (!isMeaningfulCountChange(r.previous, r.current)) results.push({ text: `${r.metric}: ${r.current} — about the same as last month (${r.previous})`, tone: 'steady' });
+      else results.push({ text: `${r.metric}: ${r.previous} → ${r.current}${pctText}`, tone: r.current > r.previous ? 'up' : 'down' });
+    }
+  } else if (m.performance.status === 'current_only') {
+    const parts = m.performance.rows.filter((r) => r.current != null).map((r) => `${r.current} ${r.metric.toLowerCase()}`);
+    if (parts.length) results.push({ text: `First measured month: ${parts.join(', ')}`, tone: 'steady' });
+  }
+  const kr = m.keywordRankings;
+  if (kr) {
+    const ups = kr.rows.filter((r) => r.change === 'improved');
+    if (ups.length) {
+      const best = ups[0];
+      results.push({ text: `${plural(ups.length, 'search', 'searches')} moved up on Google Maps — e.g. "${best.keyword}" ${best.previous} → ${best.current}${whereText(best.area)}`, tone: 'up' });
+    }
+    const entered = kr.rows.filter((r) => r.movement === 'Entered top 20').length;
+    if (entered) results.push({ text: `Now showing in the top 20 for ${plural(entered, 'new search', 'new searches')}`, tone: 'up' });
+    if (kr.counts.stable) results.push({ text: `${plural(kr.counts.stable, 'search', 'searches')} held steady`, tone: 'steady' });
+    const downs = kr.rows.filter((r) => r.change === 'declined');
+    if (downs.length) results.push({ text: `${plural(downs.length, 'search', 'searches')} slipped — e.g. "${downs[0].keyword}" ${downs[0].previous} → ${downs[0].current}${whereText(downs[0].area)}`, tone: 'down' });
+  }
+  const rv = m.reviews;
+  if (!rv.newReviews) results.push({ text: 'No new Google reviews this month', tone: 'down' });
+  if (rv.newReviews) {
+    const fromAsks = m.reviewFunnel?.matched.length ?? 0;
+    results.push({ text: `${plural(rv.newReviews, 'new Google review')}${rv.averageNewRating != null ? ` (average ${rv.averageNewRating}★)` : ''}${fromAsks ? ` — ${fromAsks} from customers you asked` : ''}${rv.lifetimeAfter != null ? ` · ${rv.lifetimeAfter} in total` : ''}`, tone: (rv.averageNewRating ?? 5) >= 4 ? 'up' : 'steady' });
+  }
+  if (rv.ratingBefore != null && rv.ratingAfter != null && Math.abs(rv.ratingAfter - rv.ratingBefore) >= 0.2) {
+    results.push({ text: `Google rating ${rv.ratingBefore}★ → ${rv.ratingAfter}★`, tone: rv.ratingAfter > rv.ratingBefore ? 'up' : 'down' });
+  }
+  const fixed = m.issueProgress?.fixed.length ?? 0;
+  if (fixed) results.push({ text: `${plural(fixed, 'issue')} from last month's report fixed`, tone: 'up' });
+  const order = { up: 0, steady: 1, down: 2 } as const;
+  results.sort((a, b) => order[a.tone] - order[b.tone]);
+
+  // Next — owner actions first, then what keeps running.
+  const next: string[] = [];
+  const waitingProfile = log ? log.items.filter((i) => i.type === 'profile' && i.outcome === 'waiting').length : 0;
+  const waitingIssues = m.issueProgress?.stillOpen.filter((x) => x.waitingForOwner).length ?? 0;
+  const drafts = log ? log.items.filter((i) => i.type === 'post' && i.outcome === 'waiting' && /draft/i.test(i.outcomeText)).length : 0;
+  if (waitingProfile || waitingIssues) next.push(`Approve ${plural(Math.max(waitingProfile, waitingIssues), 'suggested improvement')} waiting for you — one tap each`);
+  if (drafts) next.push(`Review ${plural(drafts, 'draft post')} so it can go live`);
+  if (!rv.reviewRequestsSent) next.push('Send review requests to your recent customers — new reviews are one of the strongest ways to rank higher');
+  else if (rv.newReviews === 0) next.push('Keep sending review requests — no new reviews came in this month');
+  next.push('We keep publishing weekly posts and tracking your Google rankings');
+  return { did, results, next, owner: ownerSide(m) };
+}
+
+const DAY = 86_400_000;
+
+/** The owner's part of the month — done and missed — from records only. */
+function ownerSide(m: MonthlyReport): NonNullable<MonthSummary['owner']> {
+  const out: NonNullable<MonthSummary['owner']> = [];
+  const rv = m.reviews;
+  const log = m.workLog;
+
+  // Reviews: requests sent and reviews received.
+  const f = m.reviewFunnel;
+  if (f && f.asked === 0 && f.customersAdded === 0) {
+    out.push({
+      text: `No customers were added and no one was asked for a review this month${rv.newReviews === 0 ? ' — and no new Google reviews came in' : ''}`,
+      why: 'Reviews are one of the strongest reasons Google shows a business higher, and most happy customers only write one when asked. Add your customers’ numbers in Reviews and we send the requests and reminders on WhatsApp for you.',
+      tone: 'missed',
+    });
+  } else if (f && f.asked > 0) {
+    out.push({ text: `You asked ${plural(f.asked, 'customer')} for a review — ${f.clicked} opened the review link${f.matched.length ? `, ${f.matched.length} wrote one on Google` : ''}`, tone: 'done' });
+    if (f.asked < 10) out.push({ text: `Only ${plural(f.asked, 'customer was', 'customers were')} asked this month`, why: 'Usually only a few of the people asked write a review, so asking more customers — every customer after each visit — is what brings reviews in.', tone: 'missed' });
+    if (rv.newReviews === 0) out.push({ text: 'No new Google reviews came in this month', why: 'Ask customers soon after their visit — that is when they are most likely to write one.', tone: 'missed' });
+  } else if (f && f.customersAdded > 0 && f.asked === 0) {
+    out.push({ text: `You added ${plural(f.customersAdded, 'customer')} but none were sent a review request`, why: 'Send the request from Reviews — it takes one tap for all of them.', tone: 'missed' });
+  } else if (rv.reviewRequestsSent > 0) {
+    out.push({ text: `You sent ${plural(rv.reviewRequestsSent, 'review request')} to your customers`, tone: 'done' });
+    if (rv.newReviews === 0) out.push({ text: 'No new Google reviews came in this month', why: 'Send requests to more customers, soon after each visit — that is when people are most likely to write one.', tone: 'missed' });
+  } else {
+    out.push({
+      text: `No review requests were sent through Growwmatics AI this month${rv.newReviews === 0 ? ' — and no new Google reviews came in' : ''}`,
+      why: 'Reviews are one of the strongest reasons Google shows a business higher. We can send the requests for you on WhatsApp — add your customers’ numbers in Reviews.',
+      tone: 'missed',
+    });
+  }
+  if (rv.unanswered > 0) {
+    out.push({ text: `${plural(rv.unanswered, 'new review')} still without a reply`, why: 'Google and customers notice replies. Approve our ready-made reply in one tap.', tone: 'missed' });
+  }
+  if (rv.repliedByOwnerViaGrowwMatics > 0) out.push({ text: `You approved ${plural(rv.repliedByOwnerViaGrowwMatics, 'review reply', 'review replies')}`, tone: 'done' });
+
+  // Profile improvements: approved, skipped, waiting.
+  if (log) {
+    const profile = log.items.filter((i) => i.type === 'profile');
+    const ownerLive = profile.filter((i) => i.outcome === 'live').length;
+    if (ownerLive) out.push({ text: `You approved ${plural(ownerLive, 'profile improvement')} — now live on Google`, tone: 'done' });
+    const skipped = profile.filter((i) => i.outcome === 'discarded');
+    if (skipped.length) {
+      const what = [...new Set(skipped.map((i) => i.title.toLowerCase()))].join(', ');
+      out.push({ text: `You chose not to apply ${skipped.length === 1 ? 'one' : skipped.length} of our improvements (${what})`, why: 'Your profile stays as it was for these, so they cannot help your ranking. If something was wrong in them, tell us and we will correct it.', tone: 'missed' });
+    }
+    const waiting = profile.filter((i) => i.outcome === 'waiting');
+    if (waiting.length) {
+      const end = new Date(m.period.end).getTime();
+      const oldest = Math.max(0, ...waiting.map((i) => (i.at ? Math.floor((end - new Date(i.at).getTime()) / DAY) : 0)));
+      out.push({ text: `${plural(waiting.length, 'improvement')} still waiting for your approval${oldest >= 3 ? ` (the oldest for ${oldest} days)` : ''}`, why: 'Nothing changes on Google until you approve — it takes one tap each.', tone: 'missed' });
+    }
+    const drafts = log.items.filter((i) => i.type === 'post' && i.outcome === 'waiting' && /draft/i.test(i.outcomeText)).length;
+    if (drafts) out.push({ text: `${plural(drafts, 'post')} waiting for your review`, why: 'Drafts are not published until you look at them.', tone: 'missed' });
+  }
+  // Issues from the last report that only the owner can move (approve or do).
+  const needYou = m.issueProgress?.stillOpen.filter((x) => x.waitingForOwner) ?? [];
+  if (needYou.length) {
+    out.push({
+      text: `${plural(needYou.length, 'issue')} from last month's report still ${needYou.length === 1 ? 'needs' : 'need'} you: ${needYou.slice(0, 3).map((x) => x.title).join('; ')}${needYou.length > 3 ? '…' : ''}`,
+      why: 'These stay open until you approve or act on them — we cannot fix them on our own.',
+      tone: 'missed',
+    });
+  }
+
+  // Their own work through Growwmatics AI.
+  for (const x of m.ownerOptimized) {
+    if (/review replies/i.test(x.what)) continue; // counted above
+    out.push({ text: `${x.count} ${x.what.charAt(0).toLowerCase()}${x.what.slice(1)}`, tone: 'done' });
+  }
+  const ownerPhotos = m.ownerOptimized.some((x) => /photos/i.test(x.what));
+  if (!ownerPhotos) out.push({ text: 'No new photos were added through Growwmatics AI this month', why: 'Fresh photos of your work, place and team give people a reason to choose you. Upload a few in Photos — we publish them for you.', tone: 'missed' });
+
+  // Done first, then what's holding results back.
+  return [...out.filter((x) => x.tone === 'done'), ...out.filter((x) => x.tone === 'missed')];
+}
+
 export function buildMonthlyReport(input: {
   periodStart: string;
   periodEnd: string;
@@ -434,7 +791,7 @@ export function buildMonthlyReport(input: {
   const cmpRows: any[] = curData?.comparison?.rows || [];
   const ranking = cmpRows
     .filter((r) => /search|position/i.test(r.metric))
-    .map((r) => ({ metric: r.metric, before: r.before, after: r.after, change: r.change === 'not_comparable' ? 'Not directly comparable' : r.change, note: r.note }));
+    .map((r) => ({ metric: r.metric, before: r.before, after: r.after, change: r.change === 'not_comparable' ? 'Not directly comparable' : (r.change === 'better' || r.change === 'worse') && isNoiseRow(r) ? 'about the same' : r.change, note: r.note }));
 
   const pc = curData?.profileCompletion;
   const checklist: any[] = pc?.checklist || [];
@@ -449,11 +806,11 @@ export function buildMonthlyReport(input: {
   const improved: string[] = [];
   const declined: string[] = [];
   for (const r of performance.status === 'compared' ? performance.rows : []) {
-    if (r.change == null || r.change === 0) continue;
+    if (r.change == null || !isMeaningfulCountChange(r.previous, r.current)) continue;
     const line = `${r.metric}: ${r.previous} → ${r.current}${r.pctChange != null ? ` (${r.pctChange > 0 ? '+' : ''}${r.pctChange}%)` : ''}`;
     (r.change > 0 ? improved : declined).push(line);
   }
-  for (const r of cmpRows.filter((x) => x.change === 'better' || x.change === 'worse')) {
+  for (const r of cmpRows.filter((x) => (x.change === 'better' || x.change === 'worse') && !isNoiseRow(x))) {
     (r.change === 'better' ? improved : declined).push(`${r.metric}: ${r.before} → ${r.after}`);
   }
   const curAreas = curData?.facts?.areaVisibility;
@@ -474,7 +831,7 @@ export function buildMonthlyReport(input: {
       }
     : undefined;
 
-  return {
+  const report: MonthlyReport = {
     period: { start: input.periodStart, end: input.periodEnd },
     previousAuditId: input.previousAuditId,
     baselineAuditId: input.baselineAuditId,
@@ -485,6 +842,8 @@ export function buildMonthlyReport(input: {
     ranking,
     reviews,
     contentActivity: ex.content && ex.content.planned > 0 ? withKeywordRanks(ex.content, prevData, curData) : null,
+    workLog: buildWorkLog(ex),
+    reviewFunnel: ex.reviewFunnel ? { ...ex.reviewFunnel, newReviewsOnGoogle: ex.newReviews.length } : null,
     profileHealth,
     planCompleted: input.actions.filter((a) => a.status === 'VERIFIED' || a.status === 'EXECUTED'),
     planPending: input.actions.filter((a) => a.status === 'PLANNED' || a.status === 'READY' || a.status === 'BLOCKED'),
@@ -501,6 +860,8 @@ export function buildMonthlyReport(input: {
     ...(areas ? { areas } : {}),
     ...(seo ? { seo } : {}),
   };
+  report.summary = buildMonthSummary(report);
+  return report;
 }
 
 /** Longest single bullet in the monthly WhatsApp (an issue title or a ranking line can be long). */
@@ -531,6 +892,13 @@ export function composeMonthlyWhatsApp(m: MonthlyReport | null | undefined, busi
   }
 
   const month: string[] = [];
+  // What we did this month comes first (reports built before the summary existed skip it).
+  for (const d of (m.summary?.did || []).slice(0, 3)) month.push(d);
+  // And the one thing on the owner's side holding results back most.
+  const fun = m.reviewFunnel;
+  if (fun) month.push(`Review requests: ${fun.asked} customers asked → ${fun.clicked} opened the link → ${fun.matched.length} wrote a review`);
+  const missed = (m.summary?.owner || []).find((x) => x.tone === 'missed');
+  if (missed) month.push(`Needs you: ${missed.text.charAt(0).toLowerCase()}${missed.text.slice(1)}`);
   const r = m.reviews;
   month.push(`New Google reviews: ${r.newReviews}${r.ratingAfter != null ? ` (rating ${r.ratingAfter}★)` : ''}`);
   const calls = m.performance.rows.find((x) => x.metric === 'Calls');
@@ -577,6 +945,19 @@ export function composeMonthlyWhatsApp(m: MonthlyReport | null | undefined, busi
     if (last.flat.length <= MONTHLY_WHATSAPP_FLAT_MAX) return last.text;
   }
   return last.text; // only the fixed lines are left; the link is always kept whole
+}
+
+/** The review funnel as display steps (web, PDF and app share this). */
+export function reviewFunnelSteps(f: (ReviewFunnel & { newReviewsOnGoogle?: number }) | null | undefined): Array<{ label: string; count: number; note?: string }> {
+  if (!f) return [];
+  return [
+    { label: 'Customers added', count: f.customersAdded, note: 'added to Growwmatics AI this month' },
+    { label: 'Asked for a review', count: f.asked, note: 'sent a WhatsApp review request' },
+    { label: 'Message delivered', count: f.delivered },
+    { label: 'Message read', count: f.read },
+    { label: 'Opened the review link', count: f.clicked },
+    { label: 'Wrote a Google review', count: f.matched.length, note: 'their name matches a customer you asked — Google does not say who wrote a review' },
+  ];
 }
 
 const PURPOSE_LABEL: Record<string, string> = {

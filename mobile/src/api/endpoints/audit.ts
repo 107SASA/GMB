@@ -268,6 +268,9 @@ export const mobileReportViewSchema = z.object({
   /** Connected reports only: finding ids whose plan tasks (GET /api/tasks) show live status. */
   planFindingIds: z.array(z.string()).catch([]),
   monthly: z.object({
+    summary: z.object({ did: lines, results: lines, next: lines, owner: lines }).nullable().catch(null),
+    reviewFunnel: lines,
+    workLog: lines,
     period: z.object({ start: z.string(), end: z.string() }).nullable().catch(null),
     changes: lines, growwmatics: lines, owner: lines, performance: lines, performanceNote: z.string().catch(''),
     reviews: lines, contentActivity: lines, profileHealth: z.string().catch(''), planCompleted: lines, planPending: lines, remainingIssues: lines,

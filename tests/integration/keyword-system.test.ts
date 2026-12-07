@@ -117,8 +117,25 @@ test('a keyword from several sources is one candidate with every source', () => 
 });
 
 test('candidates are capped', () => {
-  const ideas = Array.from({ length: 900 }, (_, i) => ({ keyword: `dental implants option ${i}`, volume: i }));
+  const ideas = Array.from({ length: 900 }, (_, i) => ({ keyword: `dental implants kolkata option ${i}`, volume: i }));
   assert.equal(buildCandidates(research({ googleIdeas: ideas })).length, 700);
+});
+
+test('ideas and competitor keywords must name the trade or be local — no meaning drift', () => {
+  const kw = buildCandidates(research({
+    category: 'Business networking company',
+    city: 'Kolkata',
+    services: [{ id: 'svc:business-networking', name: 'Business Networking', source: 'gbp', state: 'VERIFIED' }, { id: 'svc:collaborations', name: 'Collaborations', source: 'gbp', state: 'VERIFIED' }],
+    businessName: 'BNI Kolkata South',
+    competitorNames: [],
+    googleIdeas: [
+      { keyword: 'collaborations', volume: 60500 }, { keyword: 'team collaboration', volume: 1300 }, { keyword: 'cross functional collaboration', volume: 720 },
+      { keyword: 'business networking', volume: 880 }, { keyword: 'networking events', volume: 720 }, { keyword: 'collaborations near me', volume: 10 },
+    ],
+    competitorKeywords: [{ keyword: 'collaboration tools', competitor: 'X', volume: 5000 }, { keyword: 'collaborations kolkata', competitor: 'X', volume: 20 }],
+  })).map((x) => x.keyword);
+  for (const k of ['business networking', 'networking events', 'collaborations near me', 'collaborations kolkata']) assert.ok(kw.includes(k), k);
+  for (const k of ['collaborations', 'team collaboration', 'cross functional collaboration', 'collaboration tools']) assert.ok(!kw.includes(k), k);
 });
 
 test('no services → the category stands in', () => {

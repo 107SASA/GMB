@@ -42,7 +42,8 @@ export type OwnerBusinessEvent =
  *  - performance_update: routine performance summary — at most
  *                        PERFORMANCE_UPDATE_LIMIT per business per rolling
  *                        PERFORMANCE_UPDATE_WINDOW_DAYS (lib/ownerWhatsAppLimits.ts).
- *  - weekly:             the reviews-need-attention reminder, once per ISO week.
+ *  - weekly:             one review message per ISO week: the reviews-need-a-reply
+ *                        reminder, or else the collect-reviews reminder.
  *  - off:                routine activity. Stays in the dashboard / in-app
  *                        notifications; never sent over WhatsApp.
  */
@@ -64,11 +65,14 @@ export const OWNER_WHATSAPP_DELIVERY: Record<OwnerBusinessEvent, OwnerWhatsAppDe
   weekly_update: 'performance_update',
   performance_digest: 'performance_update',
   review_attention: 'weekly',
+  // Weekly "collect reviews" message (Dec 2026) — shares the once-a-week
+  // review slot; a reviews-need-a-reply reminder takes it first.
+  review_reminder: 'weekly',
   // Fixes from the latest report still waiting for the owner: day 3 and day 7
   // only, limited by services/tasks/reminders.ts (claimed per report and step).
   plan_task_reminder: 'immediate',
   festival_prompt: 'off',
-  review_reminder: 'off',
+
   post_published: 'off',
   photo_published: 'off',
   review_reply_sent: 'off',

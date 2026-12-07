@@ -37,7 +37,7 @@ const DAY = 86_400_000;
 const src = (p: string) => readFileSync(new URL(`../../src/${p}`, import.meta.url), 'utf8');
 
 test('routine activity events never reach WhatsApp', () => {
-  for (const e of ['post_published', 'photo_published', 'content_batch_generated', 'review_reply_sent', 'review_reply_drafted', 'festival_prompt', 'review_reminder'] as const) {
+  for (const e of ['post_published', 'photo_published', 'content_batch_generated', 'review_reply_sent', 'review_reply_drafted', 'festival_prompt'] as const) {
     assert.equal(ownerWhatsAppDelivery(e), 'off', e);
   }
   assert.ok(!Object.values(OWNER_WHATSAPP_DELIVERY).includes('digest' as any), 'no event is digest-delivered');

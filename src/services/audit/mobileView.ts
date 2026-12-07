@@ -3,7 +3,7 @@ import {
   isLegacyAudit, rankLabel, rankingStatRows, reviewDisplay, suspensionDisplay, toRankValue, type RankValue,
 } from './reportDisplay';
 import { resolveSuspensionRisk } from './reportMath';
-import { contentActivityLines, keywordRankingSummary, reviewFunnelSteps } from '@/services/lifecycle/monthly';
+import { contentActivityLines, keywordRankingSummary, keywordRankingLines, OWNER_HOLDING_BACK, reviewFunnelSteps } from '@/services/lifecycle/monthly';
 
 /**
  * The report as the mobile app shows it — computed on the server from the
@@ -117,7 +117,10 @@ export function buildMobileReportView(audit: { auditData?: any; auditKind?: stri
       did: m.summary.did || [],
       results: (m.summary.results || []).map((x: any) => `${x.tone === 'up' ? '▲' : x.tone === 'down' ? '▼' : '●'} ${x.text}`),
       next: m.summary.next || [],
-      owner: (m.summary.owner || []).map((x: any) => `${x.tone === 'done' ? '✔' : '⚠'} ${x.text}${x.why ? ` — ${x.why}` : ''}`),
+      owner: [
+        ...((m.summary.owner || []).some((x: any) => x.tone === 'missed') ? [`⚠ ${OWNER_HOLDING_BACK}`] : []),
+        ...(m.summary.owner || []).map((x: any) => `${x.tone === 'done' ? '✔' : '⚠'} ${x.text}${x.why ? ` — ${x.why}` : ''}`),
+      ],
     } : null,
     reviewFunnel: m.reviewFunnel ? [
       ...reviewFunnelSteps(m.reviewFunnel).map((st) => `${st.label}: ${st.count}`),
@@ -153,7 +156,7 @@ export function buildMobileReportView(audit: { auditData?: any; auditKind?: stri
     keywordRankings: m.keywordRankings?.rows?.length
       ? [
           keywordRankingSummary(m.keywordRankings),
-          ...m.keywordRankings.rows.map((r: any) => `${r.keyword} (${r.area}): ${r.previous} → ${r.current}${r.movement ? ` (${r.movement})` : ''} — ${r.status}${r.history ? ` · ${r.history}` : ''}`),
+          ...keywordRankingLines(m.keywordRankings.rows),
         ]
       : [],
   } : null;

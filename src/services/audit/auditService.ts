@@ -552,10 +552,59 @@ async function processAuditJobInner(auditId: string) {
     // fastMode. Not configured → no observations → ranking "not run", which
     // every surface shows as unavailable (never as "not found").
     const { dataForSeoConfigured } = require('./dataForSeoClient');
+    // Connected audits: the map measures searches people actually make —
+    // chosen on Google search volume, last month's kept for comparison
+    // (seo/gridKeywords.ts). Any failure falls back to the category phrases.
+    let volumeGridKeywords: string[] | undefined;
+    if (!cachedRank && dataForSeoConfigured && !audit.fastMode) {
+      try {
+        const { pickGridKeywords } = require('../seo/volumeGridKeywords');
+        const { fetchSearchVolumes } = require('./keywordVolumeClient');
+        const SeoPlan = require('../../models/SeoPlan').default;
+        const [plan, prevGridAudit]: any[] = await Promise.all([
+          SeoPlan.findOne({ businessId: business._id, status: 'active' }).sort({ version: -1 }).select('keywordSet').lean(),
+          Audit.findOne({ businessId: business._id, status: 'COMPLETED', fastMode: { $ne: true }, _id: { $ne: audit._id }, 'auditData.facts.tracking.measurements': { $exists: true } })
+            .sort({ createdAt: -1 }).select('auditData.facts.tracking.measurements auditData.facts.competitorsAhead').lean(),
+        ]);
+        // What people searched to find the profile (latest month Google reports).
+        const GBPKeyword = require('../../models/GBPKeyword').default;
+        const latestTerms: any = await GBPKeyword.findOne({ businessId: business._id }).sort({ year: -1, month: -1 }).select('year month').lean();
+        const searchTerms: Array<{ keyword: string; impressions: number }> = latestTerms
+          ? ((await GBPKeyword.find({ businessId: business._id, year: latestTerms.year, month: latestTerms.month, impressions: { $gt: 0 } })
+              .sort({ impressions: -1 }).limit(15).select('keyword impressions').lean()) as any[]).map((t) => ({ keyword: String(t.keyword), impressions: Number(t.impressions) }))
+          : [];
+        // Name words other businesses nearby share — a franchise / chapter brand ("BNI").
+        const { words: wordList } = require('../seo/ids');
+        const notBrand = new Set(wordList([resolvedCity, resolvedCategory, business.area || ''].join(' ')));
+        const rivalNames: string[] = (prevGridAudit?.auditData?.facts?.competitorsAhead?.names || []).map(String);
+        const brandWords = wordList(String(business.name || ''))
+          .filter((w: string) => !notBrand.has(w) && rivalNames.some((n) => wordList(n).includes(w)));
+        const previous: string[] = (prevGridAudit?.auditData?.facts?.tracking?.measurements || [])
+          .filter((m: any) => m.scope === 'address_grid').map((m: any) => String(m.keyword));
+        const defended: string[] = (prevGridAudit?.auditData?.facts?.tracking?.measurements || [])
+          .filter((m: any) => m.scope === 'address_grid' && m.status === 'measured' && m.points > 1 && m.foundCount === m.points && typeof m.avgRank === 'number' && m.avgRank <= 3)
+          .sort((a: any, b: any) => a.avgRank - b.avgRank).map((m: any) => String(m.keyword));
+        const core: string[] = (plan?.keywordSet || []).filter((k: any) => k.role === 'core' || k.pinned).map((k: any) => String(k.keyword));
+        const owner: string[] = Array.isArray(businessForRankings.keywords) ? businessForRankings.keywords.map(String) : [];
+        const category = businessForRankings.category || resolvedCategory;
+        const candidates = [...previous, ...core, ...owner, ...searchTerms.map((t) => t.keyword), category ? `${category} ${resolvedCity}` : '', category ? `${category} near me` : ''].filter(Boolean);
+        const volumes: Map<string, number | null> = await fetchSearchVolumes(candidates, { countryHint: business.country || '' }).catch(() => new Map());
+        const picks = pickGridKeywords({
+          previous, defended, core, owner, category, city: resolvedCity, volumes, searchTerms, brandWords, areas: [business.area || ''],
+          tradeWords: [resolvedCategory, ...(ownListing?.additionalCategories || []), ...websiteServices, ...String(business.services || '').split(/[,;\n]+/), ...(understanding?.searchTerms || [])],
+        });
+        if (picks.length) {
+          volumeGridKeywords = picks.map((p: any) => p.keyword);
+          console.log(`[auditService] grid keywords by search volume: ${picks.map((p: any) => `${p.keyword} (${p.searches ?? 'no volume'}${p.impressions ? `, ${p.impressions} impressions` : ''}, ${p.source})`).join('; ')}`);
+        }
+      } catch (gkErr: any) {
+        console.warn('[auditService] grid keyword pick failed — category phrases used:', gkErr?.message);
+      }
+    }
     const rankData: any = cachedRank
       ? null
       : dataForSeoConfigured
-        ? await fetchGeoGridRankings(businessForRankings, { reduced: !!audit.fastMode })
+        ? await fetchGeoGridRankings(businessForRankings, { reduced: !!audit.fastMode, keywords: volumeGridKeywords })
         : null;
     if (!cachedRank && !rankData) {
       console.warn('[auditService] DataForSEO credentials missing — ranking unavailable for this audit');
@@ -941,8 +990,9 @@ async function processAuditJobInner(auditId: string) {
         });
         const trackedObs: SearchObservation[] = await fetchTrackedObservations(businessForRankings, plan.measureNow.map((k: any) => k.keyword));
         // Service × area: the first 3 services in the 3 nearest searched service areas (≤ 9 searches).
+        // The area's short name, as people type it ("Software development Dhapa", not the full address).
         const svcAreaSearches = searchedAreas.slice(0, 3).flatMap((a) =>
-          services.slice(0, 3).map((s: any) => ({ keyword: `${s.name} ${a.name}`, point: a.point, label: a.label })));
+          services.slice(0, 3).map((s: any) => ({ keyword: `${s.name} ${String(a.name).split(',')[0].trim()}`, point: a.point, label: a.label })));
         const serviceAreaObs: SearchObservation[] = await fetchAreaObservations(businessForRankings, svcAreaSearches);
 
         // Keyword system: research, volume for every candidate, rank checks

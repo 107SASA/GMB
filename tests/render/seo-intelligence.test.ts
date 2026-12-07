@@ -318,7 +318,7 @@ function tracking() {
   return {
     version: 1, measuredAt: NOW.toISOString(), previousMeasuredAt: '2026-11-04T05:00:00Z',
     services: SERVICES, tracked: [], keywordChanges: [{ id: 'k', keyword: 'root canal specialist', change: 'added', reason: 'Customers found the profile with this search' }],
-    measurements: rows([obs('Dental implants Nashik', ['ME'])]), changes, serviceVisibility: v.services, matrix: v.matrix, history: h,
+    measurements: rows([obs('Dental implants Nashik', ['ME'])]).map((x: any) => ({ ...x, searchVolume: 260 })), changes, serviceVisibility: v.services, matrix: v.matrix, history: h,
     websiteSeo: analyzeWebsiteSeo({ pages: [page({ title: null })], services: SERVICES, serviceAreas: [], siteText: '', gbpServiceNames: null }),
   };
 }
@@ -328,7 +328,7 @@ test('monthly report: tracked keyword movements and action outcomes', () => {
     periodStart: '2026-11-04', periodEnd: '2026-12-04', previousAuditId: 'p', baselineAuditId: 'b', prevData: {}, curData: { facts: { tracking: tracking() } },
     executions: { posts: [], replies: [], reviewRequests: { sent: 0, failed: 0 }, profileEdits: [], photos: [], newReviews: [] }, actions: [],
   });
-  assert.ok(m.improved.some((l) => /"Dental implants Nashik": #3 → #1/.test(l)));
+  assert.ok(m.improved.some((l) => /"Dental implants Nashik" \(260 \/ month\): #3 → #1/.test(l)));
   assert.deepEqual(m.seo?.actions.map((a) => a.outcome), ['positive']);
   assert.deepEqual(m.seo?.weakServices, ['Root canal treatment']);
 });

@@ -558,7 +558,7 @@ async function processAuditJobInner(auditId: string) {
     let volumeGridKeywords: string[] | undefined;
     if (!cachedRank && dataForSeoConfigured && !audit.fastMode) {
       try {
-        const { pickGridKeywords } = require('../seo/volumeGridKeywords');
+        const { pickGridKeywords } = require('../seo/gridKeywords');
         const { fetchSearchVolumes } = require('./keywordVolumeClient');
         const SeoPlan = require('../../models/SeoPlan').default;
         const [plan, prevGridAudit]: any[] = await Promise.all([

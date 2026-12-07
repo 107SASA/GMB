@@ -757,12 +757,6 @@ export function buildMonthSummary(m: MonthlyReport): MonthSummary {
     if (topUps.length) results.push({ text: `${plural(topUps.length, 'search', 'searches')} people search for moved up on Google Maps — e.g. ${move(topUps[0])}`, tone: 'up' });
     const entered = kr.rows.filter((r) => r.movement === 'Entered top 20' && top(r)).length;
     if (entered) results.push({ text: `Now showing in the top 20 for ${plural(entered, 'new search', 'new searches')}`, tone: 'up' });
-    if (otherUps.length) results.push({ text: `Also moved up: ${plural(otherUps.length, 'less-searched keyword')} — e.g. ${move(otherUps[0])}`, tone: 'up' });
-    if (kr.counts.stable) results.push({ text: `${plural(kr.counts.stable, 'search', 'searches')} held steady`, tone: 'steady' });
-    const topDowns = downs.filter(top);
-    const otherDowns = downs.filter((r) => !top(r));
-    if (topDowns.length) results.push({ text: `${plural(topDowns.length, 'search', 'searches')} people search for slipped — e.g. ${move(topDowns[0])}`, tone: 'down' });
-    if (otherDowns.length) results.push({ text: `${plural(otherDowns.length, 'less-searched keyword')} slipped — e.g. ${move(otherDowns[0])}`, tone: 'down' });
     // Held at the top: a search where the business stayed in the top 3 at
     // every spot, both months — defending a position is work too, so it is
     // shown as a win ("held", never "moved up").
@@ -781,10 +775,16 @@ export function buildMonthSummary(m: MonthlyReport): MonthSummary {
         tone: 'up',
       });
     }
+    if (otherUps.length) results.push({ text: `Also moved up: ${plural(otherUps.length, 'less-searched keyword')} — e.g. ${move(otherUps[0])}`, tone: 'up' });
+    if (kr.counts.stable) results.push({ text: `${plural(kr.counts.stable, 'search', 'searches')} held steady`, tone: 'steady' });
+    const topDowns = downs.filter(top);
+    const otherDowns = downs.filter((r) => !top(r));
+    if (topDowns.length) results.push({ text: `${plural(topDowns.length, 'search', 'searches')} people search for slipped — e.g. ${move(topDowns[0])}`, tone: 'down' });
+    if (otherDowns.length) results.push({ text: `${plural(otherDowns.length, 'less-searched keyword')} slipped — e.g. ${move(otherDowns[0])}`, tone: 'down' });
     // Reach on the most-searched map keywords: how many of the spots around
     // the shop it shows at — growing this is what brings more customers.
     const reach = kr.rows
-      .filter((r) => isWorthwhileKeyword(r) && (r.spotsTotal ?? 0) >= 9 && /address/i.test(r.area))
+      .filter((r) => isWorthwhileKeyword(r) && r.spotsTotal === 9 && /address/i.test(r.area))
       .sort(bySearches).slice(0, 2);
     for (const r of reach) {
       const head = `Reach for "${r.keyword}" (${r.searches!.toLocaleString('en-IN')} searches a month): shows at ${r.spotsNow} of ${r.spotsTotal} spots around your business`;

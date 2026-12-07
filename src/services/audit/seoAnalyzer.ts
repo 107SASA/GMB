@@ -3,6 +3,7 @@ import type { GeoGridPoint } from './geoGrid';
 import type { RankingSummary } from './facts';
 import { generateGeoGrid, GRID_SPACING_KM, GRID_AREA_SQ_KM } from './geoGrid';
 import { fetchMapsLocalResultsBatch } from './dataForSeoClient';
+import { cleanSearchPhrase } from '../seo/gridKeywords';
 import { buildObservation, DESCRIPTION_MIN_CHARS, type SearchKind, type SearchObservation } from './facts';
 import {
   groupForField,
@@ -667,13 +668,21 @@ function buildKeywords(business: any): string[] {
   const secondary = seedWords[1];
   const primaryNoCity = cityLower ? primary.replace(new RegExp(`\\s*\\b${escapeRegExp(cityLower)}\\b\\s*`, 'i'), ' ').trim() : primary;
 
-  return Array.from(new Set([
+  // No generated "best"/"top" variants (Dec 2026: they are phrases almost
+  // nobody searches — Google has no volume for them — and only the owner's
+  // own wording is kept), and "near me" is never added twice.
+  const nearMe = /\bnear me\b/i.test(primaryNoCity) ? primaryNoCity : `${primaryNoCity} near me`;
+  const seen = new Set<string>();
+  return [
     withCity(primary),
-    withCity(`best ${primaryNoCity}`),
-    withCity(`top ${primaryNoCity}`),
-    `${primaryNoCity} near me`,
+    nearMe,
     secondary ? withCity(secondary) : categoryLower ? withCity(categoryLower) : '',
-  ].map(k => k.trim().replace(/\s+/g, ' ')).filter(Boolean)));
+  ].map((k) => cleanSearchPhrase(k)).filter((k) => {
+    const id = k.toLowerCase();
+    if (!k || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
 }
 
 /** Normalize names for fuzzy matching (strip legal suffixes / punctuation).
@@ -968,10 +977,11 @@ export interface GeoGridRankingResult {
  */
 export async function fetchGeoGridRankings(
   business: any,
-  options: { reduced?: boolean } = {},
+  options: { reduced?: boolean; keywords?: string[] } = {},
 ): Promise<GeoGridRankingResult> {
   const gridResolution: 'full' | 'reduced' = options.reduced ? 'reduced' : 'full';
-  const allKeywords = buildKeywords(business);
+  // Chosen by search volume (seo/gridKeywords.ts) when the audit picked them.
+  const allKeywords = options.keywords?.length ? options.keywords : buildKeywords(business);
   const keywords = options.reduced ? allKeywords.slice(0, 1) : allKeywords;
   if (keywords.length === 0) {
     return {

@@ -9,6 +9,7 @@ import {
   isoWeekKey,
   reviewAttentionFilter,
   reviewAttentionText,
+  reviewCollectionText,
   REVIEW_ATTENTION_DRAFT_STATUSES,
   type WeeklyInput,
 } from './weekly';
@@ -191,6 +192,36 @@ export async function sendReviewAttentionReminder(
 }
 
 /**
+ * Weekly "collect reviews" WhatsApp: this week's asks and new reviews, the
+ * gap to the businesses ranking around them (latest report), and the link to
+ * add customers. Uses the once-a-week review slot (notifyOwner 'weekly').
+ */
+export async function sendReviewCollectionReminder(
+  businessId: string,
+  businessName: string,
+  input: WeeklyInput,
+  business: any,
+  now = new Date(),
+): Promise<{ status: 'sent' | 'skipped' | 'failed'; reason?: string }> {
+  const { default: Audit } = await import('@/models/Audit');
+  const { reviewGapOf } = await import('./monthly');
+  const latest: any = await Audit.findOne({ businessId, status: 'COMPLETED', fastMode: { $ne: true }, 'auditData.facts.competitorComparison': { $exists: true } })
+    .sort({ createdAt: -1 }).select('auditData.facts.competitorComparison').lean();
+  const gap = reviewGapOf(latest?.auditData?.facts) ?? null;
+  const text = reviewCollectionText({
+    businessName,
+    askedThisWeek: input.reviews.requestsSent ?? 0,
+    newReviewsThisWeek: input.reviews.newCount,
+    totalReviews: typeof business?.googleReviewTotals?.count === 'number' ? business.googleReviewTotals.count : null,
+    gap,
+    postsThisWeek: input.activity.postsPublished,
+    link: absoluteLink('/dashboard/review-requests'),
+  });
+  const res = await notifyOwner(businessId, { event: 'review_reminder', text, weekKey: isoWeekKey(now) });
+  return res.status === 'skipped' ? { status: 'skipped', reason: res.reason } : { status: res.status };
+}
+
+/**
  * One weekly monitoring pass for a business. Reads only what GrowwMatics
  * already stores — no ranking re-check, no audit, no paid provider call
  * (verified by running inside the provider meter). Idempotent per ISO week.
@@ -298,7 +329,9 @@ export async function runWeeklyMonitoring(businessId: string, now = new Date()):
   if (!prefs?.phone) whatsapp = 'no_phone';
   else {
     const attention = await sendReviewAttentionReminder(businessId, businessName, now);
+    const collection = attention.status === 'sent' ? null : await sendReviewCollectionReminder(businessId, businessName, summary.input, b, now);
     if (attention.status === 'sent') whatsapp = 'review_attention_sent';
+    else if (collection?.status === 'sent') whatsapp = 'review_collection_sent';
     else if (!summary.meaningful && !prefs.prefs.weeklyReportAlwaysWhatsApp) whatsapp = 'suppressed_nothing_new';
     else {
       const res = await notifyOwner(businessId, { event: 'weekly_update', text: composeWeeklyWhatsApp(summary, businessName, absoluteLink('/dashboard')) });
@@ -308,7 +341,7 @@ export async function runWeeklyMonitoring(businessId: string, now = new Date()):
   const paidCalls = Object.entries(counts).filter(([k]) => !/CacheHit$|Token$/.test(k) && k !== 'websiteFetch').reduce((a, [, n]) => a + (n || 0), 0);
   await WeeklyMonitor.updateOne(
     { businessId, weekKey },
-    { $set: { status: 'done', lines: summary.lines, meaningful: summary.meaningful, notificationsCreated: summary.notifications.length, whatsappSent: whatsapp === 'sent' || whatsapp === 'review_attention_sent', whatsappSkipReason: whatsapp === 'sent' ? undefined : whatsapp, inputs: summary.input, providerUsage: { counts, paidCalls } } },
+    { $set: { status: 'done', lines: summary.lines, meaningful: summary.meaningful, notificationsCreated: summary.notifications.length, whatsappSent: whatsapp === 'sent' || whatsapp === 'review_attention_sent' || whatsapp === 'review_collection_sent', whatsappSkipReason: whatsapp === 'sent' ? undefined : whatsapp, inputs: summary.input, providerUsage: { counts, paidCalls } } },
   );
   return { status: 'done', weekKey, notifications: summary.notifications.length, whatsapp, paidCalls };
 }

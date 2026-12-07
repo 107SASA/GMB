@@ -3,7 +3,7 @@ import type {
 } from '@/models/Audit';
 import { formatRank, rankBucket, resolveRankHeadline, resolveSuspensionRisk } from '@/services/audit/reportMath';
 import { getBrandLogoDataUri } from '@/lib/brandAsset';
-import { contentActivityLines, keywordRankingSummary, reviewFunnelSteps } from '@/services/lifecycle/monthly';
+import { contentActivityLines, keywordRankingSummary, keywordRankingLines, OWNER_HOLDING_BACK, reviewFunnelSteps } from '@/services/lifecycle/monthly';
 import { areaVisibilityView } from '@/services/audit/areaVisibility';
 import { intelligenceView } from '@/services/seo/intelligenceView';
 import { formatProfileCompletionDisplay } from '@/lib/profileCompletion';
@@ -1132,6 +1132,7 @@ function renderMonthSummary(sm: any): string {
     ${(sm.owner || []).length ? `<div style="border-top:1px solid #e2e8f0;margin-top:10px;padding-top:8px;">
       <div style="font-size:9px;font-weight:800;text-transform:uppercase;color:#4f46e5;margin-bottom:2px;">🤝 Your side this month</div>
       <p style="font-size:9px;color:#64748b;margin:0 0 6px;">Results come from both of us. Here is what happened on your side, from what was done through Growwmatics AI.</p>
+      ${(sm.owner as any[]).some((x) => x.tone === 'missed') ? `<p style="font-size:10px;font-weight:700;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:6px 8px;margin:0 0 6px;">⚠ ${h(OWNER_HOLDING_BACK)}</p>` : ''}
       ${(sm.owner as any[]).map((x) => `<div style="font-size:11px;margin-bottom:4px;"><b style="color:${x.tone === 'done' ? '#15803d' : '#b91c1c'};">${x.tone === 'done' ? '✔' : '⚠'} ${h(x.text)}</b>${x.why ? `<div style="font-size:9px;color:#64748b;">${h(x.why)}</div>` : ''}</div>`).join('')}
     </div>` : ''}
   </div>`;
@@ -1195,7 +1196,7 @@ function renderMonthly(m: any): string {
       box(`New this month (${m.issueProgress.added.length})`, m.issueProgress.added.length ? li(m.issueProgress.added.map((x: any) => x.title)) : p('No new issues found.')),
       box(`Still open (${m.issueProgress.stillOpen.length})`, m.issueProgress.stillOpen.length ? li(m.issueProgress.stillOpen.map((x: any) => `${x.title} — ${x.reason}`)) : p('Nothing left over from last report.')),
     ].join('') : ''}
-    ${m.keywordRankings?.rows?.length ? box('Keyword rankings', p(`${keywordRankingSummary(m.keywordRankings)} · same keyword, location and search grid as last month.`) + li(m.keywordRankings.rows.map((r: any) => `${r.keyword} (${r.area}): ${r.previous} → ${r.current}${r.movement ? ` (${r.movement})` : ''} — ${r.status}${r.history ? ` · ${r.history}` : ''}`))) : ''}
+    ${m.keywordRankings?.rows?.length ? box('Keyword rankings', p(`${keywordRankingSummary(m.keywordRankings)} · same keyword, location and search grid as last month.`) + li(keywordRankingLines(m.keywordRankings.rows))) : ''}
     ${box('What changed this month', m.changes?.length ? li(m.changes.map((c: any) => `${c.what}: ${c.previous} → ${c.current} (${c.actor === 'Unknown' ? 'not recorded' : c.actor === 'Owner' ? 'you' : 'Growwmatics AI'})`)) : p('No verified profile changes were detected between the two audits.'))}
     ${box('What Growwmatics AI optimized', m.growwmaticsOptimized?.length ? li(m.growwmaticsOptimized.map((x: any) => `${x.count} ${x.what}`)) : p('No Growwmatics AI actions reached your Google profile this period.'))}
     ${box('What you optimized', m.ownerOptimized?.length ? li(m.ownerOptimized.map((x: any) => `${x.count} ${x.what}`)) : p('No owner actions were recorded through Growwmatics AI this period.'))}

@@ -15,6 +15,7 @@
 import { keywordId, serviceId, stem, words } from './ids.ts';
 import { serviceForKeyword, type VerifiedService } from './trackedKeywords.ts';
 import { KEYWORD_LIMITS, type KeywordCandidate, type KeywordSourceTag, type RelevanceSource } from './keywordTypes.ts';
+import { namesTheTrade } from './gridKeywords.ts';
 
 /** Self-praise Google and our post fact-check reject; never a target. */
 export const CLAIM = /\b(best|top|cheapest|no\.? ?1|number one|leading|famous)\b/i;
@@ -137,6 +138,11 @@ export function buildCandidates(input: ResearchInput): KeywordCandidate[] {
 
   const byId = new Map<string, KeywordCandidate>();
   const order: string[] = [];
+  const places = [city, ...input.serviceAreas].map((p) => p.toLowerCase().split(',')[0].trim()).filter((p) => p.length >= 3);
+  const localSearch = (k: string) => {
+    const t = ` ${k.toLowerCase()} `;
+    return /\bnear me\b/.test(t) || places.some((p) => t.includes(` ${p} `));
+  };
 
   const add = (
     raw: string,
@@ -164,6 +170,13 @@ export function buildCandidates(input: ResearchInput): KeywordCandidate[] {
     }
     const svc = serviceForKeyword(keyword, services);
     if (!svc && !owner) return; // not tied to anything the business sells
+    // Google Ads ideas and competitors' website keywords drift in meaning
+    // (Dec 2026: a "Collaborations" service brought "team collaboration",
+    // "cross functional collaboration" — office-teamwork searches, 60,500 a
+    // month nationwide — into a networking group's posts). Such a phrase is
+    // kept only when it names the trade itself (the Google category) or is a
+    // local search (city, a served area or "near me").
+    if ((source === 'google_ideas' || source === 'competitor') && !namesTheTrade(keyword, [input.category || '']) && !localSearch(keyword)) return;
     if (byId.size >= maxCandidates) return;
     byId.set(id, {
       id,

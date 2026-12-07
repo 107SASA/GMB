@@ -373,8 +373,28 @@ export interface PlanActionView {
   verifiedAt?: string;
 }
 
+/** Your Google reviews against the businesses ranking around you (facts.competitorComparison). */
+export interface ReviewGap {
+  yours: number;
+  /** Median review count of the same-trade businesses found around you. */
+  competitorsMedian: number;
+  compared: number;
+}
+
+/** The review gap from an audit's stored competitor comparison, or undefined when too few were compared. */
+export function reviewGapOf(facts: any): ReviewGap | undefined {
+  const c = facts?.competitorComparison;
+  const yours = c?.target?.reviewCount;
+  const median = c?.medianReviewCount;
+  const compared = c?.competitorsCompared;
+  if (typeof yours !== 'number' || typeof median !== 'number' || typeof compared !== 'number' || compared < 3) return undefined;
+  return { yours, competitorsMedian: Math.round(median), compared };
+}
+
 export interface MonthlyReport {
   period: { start: string; end: string };
+  /** Reviews against nearby businesses — what the owner's review requests close. */
+  reviewGap?: ReviewGap;
   previousAuditId: string | null;
   baselineAuditId: string | null;
   changes: Change[];
@@ -453,18 +473,77 @@ export interface KeywordRankingRow {
   status: string;
   /** "Nov #3 → Dec #2 → Jan #1" when 2+ comparable months exist, else null. */
   history: string | null;
+  /**
+   * Google Ads monthly searches for the phrase (whole country). null = Google
+   * has no figure — too few people search it to matter. undefined = never
+   * looked up (reports made before volumes were stored on every row).
+   */
+  searches?: number | null;
+  /** "1,900 / month", "Too few searches" or "" when never looked up. */
+  searchesText?: string;
+  /** Searched enough on Google to bring customers — listed first. */
+  priority?: boolean;
+  /** Reach: spots (of `spotsTotal`) where it shows in the top 20, now and last month (null = not measured). */
+  spotsNow?: number | null;
+  spotsBefore?: number | null;
+  spotsTotal?: number | null;
+  /** Average position now / last month (null = not in the top 20 or not measured). */
+  rankNow?: number | null;
+  rankBefore?: number | null;
 }
 export interface KeywordRankingReport {
   counts: { improved: number; declined: number; stable: number; new: number; not_comparable: number };
   rows: KeywordRankingRow[];
 }
 
+/**
+ * "#14 at 1 of 9 spots" / "Not in top 20 (9 spots)" — the spot count always
+ * travels with the position, so a rank from one spot out of nine never reads
+ * like the whole area.
+ */
 const rankText = (rank: number | null | undefined, text: string | undefined): string => {
-  if (rank != null) return `#${rank}`;
-  if (/^not in top 20/i.test(text || '')) return 'Not in top 20';
-  if (text === 'unavailable') return 'Unavailable';
+  const t = text || '';
+  const spots = t.match(/top 20 in (\d+) of (\d+)/);
+  if (rank != null) return spots && Number(spots[2]) > 1 ? `#${rank} at ${spots[1]} of ${spots[2]} spots` : `#${rank}`;
+  const searched = t.match(/^not in top 20 \((\d+) search/i);
+  if (searched) return Number(searched[1]) > 1 ? `Not in top 20 (${searched[1]} spots)` : 'Not in top 20';
+  if (/^not in top 20/i.test(t)) return 'Not in top 20';
+  if (t === 'unavailable') return 'Unavailable';
   return '—';
 };
+
+/** { found, total } from a stored position text ("#7 avg, top 20 in 1 of 9" / "not in top 20 (9 searches)"). */
+function spotsOf(text: string | undefined): { found: number; total: number } | null {
+  const t = text || '';
+  const a = t.match(/top 20 in (\d+) of (\d+)/);
+  if (a) return { found: Number(a[1]), total: Number(a[2]) };
+  const b = t.match(/^not in top 20 \((\d+) search/i);
+  if (b) return { found: 0, total: Number(b[1]) };
+  if (/^#\d/.test(t)) return { found: 1, total: 1 };
+  return null;
+}
+
+/** A keyword people actually search for — the only kind worth calling a win or a loss. */
+export const MIN_WORTHWHILE_SEARCHES = 10;
+export const isWorthwhileKeyword = (r: { searches?: number | null }) => typeof r.searches === 'number' && r.searches >= MIN_WORTHWHILE_SEARCHES;
+export function searchesText(v: number | null | undefined): string {
+  if (v === undefined) return '';
+  if (v == null || v <= 0) return 'Too few searches';
+  return `${v.toLocaleString('en-IN')} / month`;
+}
+
+/** rowKey → monthly searches from the stored measurements (null = Google has no figure). */
+function volumeLookup(tracking: any): Map<string, number | null> {
+  const out = new Map<string, number | null>();
+  for (const m of Array.isArray(tracking?.measurements) ? tracking.measurements : []) {
+    if (!m || !('searchVolume' in m)) continue;
+    const k = `${m.id}@${m.areaId}`;
+    const v = typeof m.searchVolume === 'number' ? m.searchVolume : null;
+    // The same keyword can be stored more than once for an area; keep a real number over "none".
+    if (!out.has(k) || (out.get(k) == null && v != null)) out.set(k, v);
+  }
+  return out;
+}
 const monthText = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { month: 'short', timeZone: 'Asia/Kolkata' });
 const CHANGE_ORDER = { improved: 0, declined: 1, stable: 2, new: 3, not_comparable: 4 } as const;
 
@@ -472,6 +551,7 @@ export function buildKeywordRankingReport(tracking: any): KeywordRankingReport |
   const changes: any[] = Array.isArray(tracking?.changes) ? tracking.changes : [];
   if (!changes.length) return undefined;
   const counts = { improved: 0, declined: 0, stable: 0, new: 0, not_comparable: 0 };
+  const volumes = volumeLookup(tracking);
   const rows: Array<KeywordRankingRow & { home: number }> = changes.map((c) => {
     const change = (c.change in CHANGE_ORDER ? c.change : 'not_comparable') as KeywordRankingRow['change'];
     counts[change]++;
@@ -482,20 +562,51 @@ export function buildKeywordRankingReport(tracking: any): KeywordRankingReport |
       : '';
     const status = change === 'stable' ? 'Unchanged' : change === 'new' ? 'New this month' : change === 'not_comparable' ? `Not comparable — ${String(c.note || 'measured differently').replace(/^./, (x) => x.toLowerCase())}` : change === 'improved' ? 'Improved' : 'Declined';
     const h: any[] = Array.isArray(c.history) ? c.history : [];
+    const key = `${c.id}@${c.areaId}`;
+    const searches = volumes.has(key) ? volumes.get(key) ?? null : undefined;
+    // A not-comparable row keeps last month's number for reference only — it
+    // must never read like a move ("#14 → #20" from different search spots).
+    const prevText = change === 'new' ? '—' : rankText(c.beforeRank, c.before);
     return {
       keyword: String(c.keyword),
       area: String(c.area || ''),
-      previous: change === 'new' ? '—' : rankText(c.beforeRank, c.before),
+      previous: change === 'not_comparable' && prevText !== '—' ? `${prevText} (not compared)` : prevText,
       current: rankText(c.afterRank, c.after),
       movement,
       change,
       status,
       history: h.length >= 2 ? h.map((x) => `${monthText(x.at)} ${x.rank != null ? `#${x.rank}` : 'not in top 20'}`).join(' → ') : null,
+      ...(searches !== undefined ? { searches } : {}),
+      searchesText: searchesText(searches),
+      priority: isWorthwhileKeyword({ searches }),
+      spotsNow: spotsOf(c.after)?.found ?? null,
+      spotsBefore: change === 'new' ? null : spotsOf(c.before)?.found ?? null,
+      spotsTotal: spotsOf(c.after)?.total ?? null,
+      rankNow: typeof c.afterRank === 'number' ? c.afterRank : null,
+      rankBefore: change === 'new' ? null : typeof c.beforeRank === 'number' ? c.beforeRank : null,
       home: c.areaId === 'area:address' ? 0 : 1,
     };
   });
-  rows.sort((a, b) => a.home - b.home || CHANGE_ORDER[a.change] - CHANGE_ORDER[b.change] || a.keyword.localeCompare(b.keyword));
+  // Searches that bring customers first (most searched first), then every
+  // other search we track — all shown, since all of it is work done.
+  const vol = (r: { searches?: number | null }) => (typeof r.searches === 'number' ? r.searches : -1);
+  rows.sort((a, b) => Number(!!b.priority) - Number(!!a.priority) || a.home - b.home || vol(b) - vol(a) || CHANGE_ORDER[a.change] - CHANGE_ORDER[b.change] || a.keyword.localeCompare(b.keyword));
   return { counts, rows: rows.map(({ home, ...r }) => r) };
+}
+
+/**
+ * One text line per keyword row, with a heading before each group — searches
+ * that bring customers first, then the other tracked searches (PDF, mobile).
+ */
+export function keywordRankingLines(rows: KeywordRankingRow[]): string[] {
+  const out: string[] = [];
+  rows.forEach((r, i) => {
+    if (r.priority !== undefined && (i === 0 || !!rows[i - 1].priority !== !!r.priority)) {
+      out.push(r.priority ? '— Searches that bring customers —' : '— Other searches we track (few people search these) —');
+    }
+    out.push(`${r.keyword} (${r.area}${r.searchesText ? ` · ${r.searchesText}` : ''}): ${r.previous} → ${r.current}${r.movement ? ` (${r.movement})` : ''} — ${r.status}${r.history ? ` · ${r.history}` : ''}`);
+  });
+  return out;
 }
 
 /** "4 up, 1 down, 3 unchanged" (+ new / not comparable when present). */
@@ -585,8 +696,8 @@ export interface MonthSummary {
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-/** " around your shop" / " in Jadavpur" — where a ranking was measured. */
-const whereText = (area?: string | null) => !area ? '' : /address/i.test(area) ? ' around your shop' : ` in ${area.split(',')[0]}`;
+/** " around your business" / " in Jadavpur" — where a ranking was measured. */
+const whereText = (area?: string | null) => !area ? '' : /address/i.test(area) ? ' around your business' : ` in ${area.split(',')[0]}`;
 
 /**
  * The three-part month summary every monthly report opens with. Built only
@@ -631,16 +742,61 @@ export function buildMonthSummary(m: MonthlyReport): MonthSummary {
   }
   const kr = m.keywordRankings;
   if (kr) {
-    const ups = kr.rows.filter((r) => r.change === 'improved');
-    if (ups.length) {
-      const best = ups[0];
-      results.push({ text: `${plural(ups.length, 'search', 'searches')} moved up on Google Maps — e.g. "${best.keyword}" ${best.previous} → ${best.current}${whereText(best.area)}`, tone: 'up' });
-    }
-    const entered = kr.rows.filter((r) => r.movement === 'Entered top 20').length;
+    // Searches people actually search lead; every other tracked search is
+    // still shown after them — it is work done. Reports made before volumes
+    // were stored on each row (searches undefined) treat every row as priority.
+    const known = kr.rows.some((r) => r.searches !== undefined);
+    const top = (r: KeywordRankingRow) => !known || isWorthwhileKeyword(r);
+    const bySearches = (a: KeywordRankingRow, b: KeywordRankingRow) => (b.searches ?? -1) - (a.searches ?? -1);
+    const volText = (r: KeywordRankingRow) => (isWorthwhileKeyword(r) ? `, ${r.searches!.toLocaleString('en-IN')} searches a month` : '');
+    const move = (r: KeywordRankingRow) => `"${r.keyword}" ${r.previous} → ${r.current}${whereText(r.area)}${volText(r)}`;
+    const ups = kr.rows.filter((r) => r.change === 'improved').sort(bySearches);
+    const downs = kr.rows.filter((r) => r.change === 'declined').sort(bySearches);
+    const topUps = ups.filter(top);
+    const otherUps = ups.filter((r) => !top(r));
+    if (topUps.length) results.push({ text: `${plural(topUps.length, 'search', 'searches')} people search for moved up on Google Maps — e.g. ${move(topUps[0])}`, tone: 'up' });
+    const entered = kr.rows.filter((r) => r.movement === 'Entered top 20' && top(r)).length;
     if (entered) results.push({ text: `Now showing in the top 20 for ${plural(entered, 'new search', 'new searches')}`, tone: 'up' });
+    if (otherUps.length) results.push({ text: `Also moved up: ${plural(otherUps.length, 'less-searched keyword')} — e.g. ${move(otherUps[0])}`, tone: 'up' });
     if (kr.counts.stable) results.push({ text: `${plural(kr.counts.stable, 'search', 'searches')} held steady`, tone: 'steady' });
-    const downs = kr.rows.filter((r) => r.change === 'declined');
-    if (downs.length) results.push({ text: `${plural(downs.length, 'search', 'searches')} slipped — e.g. "${downs[0].keyword}" ${downs[0].previous} → ${downs[0].current}${whereText(downs[0].area)}`, tone: 'down' });
+    const topDowns = downs.filter(top);
+    const otherDowns = downs.filter((r) => !top(r));
+    if (topDowns.length) results.push({ text: `${plural(topDowns.length, 'search', 'searches')} people search for slipped — e.g. ${move(topDowns[0])}`, tone: 'down' });
+    if (otherDowns.length) results.push({ text: `${plural(otherDowns.length, 'less-searched keyword')} slipped — e.g. ${move(otherDowns[0])}`, tone: 'down' });
+    // Held at the top: a search where the business stayed in the top 3 at
+    // every spot, both months — defending a position is work too, so it is
+    // shown as a win ("held", never "moved up").
+    const held = kr.rows
+      .filter((r) => r.rankNow != null && r.rankNow <= 3 && r.rankBefore != null && r.rankBefore <= 3
+        && r.spotsTotal != null && r.spotsTotal >= 3 && r.spotsNow === r.spotsTotal && r.spotsBefore === r.spotsTotal
+        && r.change !== 'declined' && r.change !== 'new')
+      .sort((a, b) => (b.spotsTotal ?? 0) - (a.spotsTotal ?? 0) || Number(!!b.priority) - Number(!!a.priority) || bySearches(a, b) || (a.rankNow! - b.rankNow!));
+    if (held.length) {
+      const h = held[0];
+      // An average of #1.4 is not "#1" every time — say what was measured.
+      const pos = h.rankNow === 1 ? '#1' : `the top ${Math.ceil(h.rankNow!)} (average #${h.rankNow})`;
+      const more = held.length - 1;
+      results.push({
+        text: `Held ${pos} for "${h.keyword}" at all ${h.spotsTotal} spots${whereText(h.area)} — kept there all month${volText(h)}${more ? `, plus ${plural(more, 'more search', 'more searches')} kept in the top 3 everywhere` : ''}`,
+        tone: 'up',
+      });
+    }
+    // Reach on the most-searched map keywords: how many of the spots around
+    // the shop it shows at — growing this is what brings more customers.
+    const reach = kr.rows
+      .filter((r) => isWorthwhileKeyword(r) && (r.spotsTotal ?? 0) >= 9 && /address/i.test(r.area))
+      .sort(bySearches).slice(0, 2);
+    for (const r of reach) {
+      const head = `Reach for "${r.keyword}" (${r.searches!.toLocaleString('en-IN')} searches a month): shows at ${r.spotsNow} of ${r.spotsTotal} spots around your business`;
+      const comparable = r.change !== 'new' && r.change !== 'not_comparable' && r.spotsBefore != null;
+      if (comparable && r.spotsNow !== r.spotsBefore) results.push({ text: `${head} (was ${r.spotsBefore})`, tone: (r.spotsNow ?? 0) > (r.spotsBefore ?? 0) ? 'up' : 'down' });
+      else results.push({ text: `${head}${r.spotsNow === r.spotsTotal ? '' : ' — showing at more spots is the next goal'}`, tone: 'steady' });
+    }
+    if (known) {
+      const worth = kr.rows.filter(isWorthwhileKeyword).length;
+      if (!worth) results.push({ text: `None of the ${plural(kr.rows.length, 'tracked search', 'tracked searches')} is searched much on Google — these keywords need to change to what people actually search`, tone: 'down' });
+      else results.push({ text: `${worth} of ${plural(kr.rows.length, 'tracked search', 'tracked searches')} ${worth === 1 ? 'is' : 'are'} searched enough on Google to bring customers — shown first in the rankings`, tone: 'steady' });
+    }
   }
   const rv = m.reviews;
   if (!rv.newReviews) results.push({ text: 'No new Google reviews this month', tone: 'down' });
@@ -671,6 +827,9 @@ export function buildMonthSummary(m: MonthlyReport): MonthSummary {
 
 const DAY = 86_400_000;
 
+/** Shown above the owner's missed steps (web, PDF, app). */
+export const OWNER_HOLDING_BACK = 'The points marked below are holding your Google profile back. We keep posting and improving your profile, but Google ranks you higher — and shows you to people farther away — only when these are done too.';
+
 /** The owner's part of the month — done and missed — from records only. */
 function ownerSide(m: MonthlyReport): NonNullable<MonthSummary['owner']> {
   const out: NonNullable<MonthSummary['owner']> = [];
@@ -700,6 +859,21 @@ function ownerSide(m: MonthlyReport): NonNullable<MonthSummary['owner']> {
       why: 'Reviews are one of the strongest reasons Google shows a business higher. We can send the requests for you on WhatsApp — add your customers’ numbers in Reviews.',
       tone: 'missed',
     });
+  }
+  // Reviews against the businesses ranking around them — the single biggest
+  // thing the owner controls, so it leads the "missed" list when behind.
+  const gap = m.reviewGap;
+  let gapItem: NonNullable<MonthSummary['owner']>[number] | null = null;
+  if (gap && gap.competitorsMedian > gap.yours) {
+    const behind = gap.competitorsMedian - gap.yours;
+    const perMonth = rv.newReviews;
+    gapItem = {
+      text: `This is hurting your Google profile: businesses ranking around you have about ${gap.competitorsMedian} reviews — you have ${gap.yours} (${behind} behind)`,
+      why: `Google shows businesses with more and newer reviews higher, and to people farther from their shop. ${perMonth > 0 ? `At ${plural(perMonth, 'new review')} a month it takes about ${Math.ceil(behind / perMonth)} months to catch up` : 'With no new reviews this month the gap is not closing'} — ask every customer after their visit and we send the request and the reminder on WhatsApp for you.`,
+      tone: 'missed',
+    };
+  } else if (gap && gap.yours >= gap.competitorsMedian && gap.yours > 0) {
+    out.push({ text: `You have ${gap.yours} Google reviews — more than most businesses ranking around you (about ${gap.competitorsMedian})`, tone: 'done' });
   }
   if (rv.unanswered > 0) {
     out.push({ text: `${plural(rv.unanswered, 'new review')} still without a reply`, why: 'Google and customers notice replies. Approve our ready-made reply in one tap.', tone: 'missed' });
@@ -743,8 +917,8 @@ function ownerSide(m: MonthlyReport): NonNullable<MonthSummary['owner']> {
   const ownerPhotos = m.ownerOptimized.some((x) => /photos/i.test(x.what));
   if (!ownerPhotos) out.push({ text: 'No new photos were added through Growwmatics AI this month', why: 'Fresh photos of your work, place and team give people a reason to choose you. Upload a few in Photos — we publish them for you.', tone: 'missed' });
 
-  // Done first, then what's holding results back.
-  return [...out.filter((x) => x.tone === 'done'), ...out.filter((x) => x.tone === 'missed')];
+  // Done first, then what's holding results back — the review gap leading it.
+  return [...out.filter((x) => x.tone === 'done'), ...(gapItem ? [gapItem] : []), ...out.filter((x) => x.tone === 'missed')];
 }
 
 export function buildMonthlyReport(input: {
@@ -819,9 +993,13 @@ export function buildMonthlyReport(input: {
   for (const l of areas?.declining || []) declined.push(`Google Maps in ${l}`);
   // Tracked keywords around the address, like-for-like (same keyword, same points).
   const tracking = curData?.facts?.tracking;
-  for (const c of (tracking?.changes || []).filter((x: any) => x.areaId === 'area:address')) {
-    if (c.change === 'improved') improved.push(`"${c.keyword}": ${c.before} → ${c.after}`);
-    if (c.change === 'declined') declined.push(`"${c.keyword}": ${c.before} → ${c.after}`);
+  const trackedVolumes = volumeLookup(tracking);
+  const volOf = (c: any) => trackedVolumes.get(`${c.id}@${c.areaId}`) ?? -1;
+  // Most-searched keywords first; rarely-searched ones are still listed.
+  for (const c of (tracking?.changes || []).filter((x: any) => x.areaId === 'area:address').sort((a: any, b: any) => volOf(b) - volOf(a))) {
+    const v = trackedVolumes.has(`${c.id}@${c.areaId}`) ? ` (${searchesText(trackedVolumes.get(`${c.id}@${c.areaId}`) ?? null).toLowerCase()})` : '';
+    if (c.change === 'improved') improved.push(`"${c.keyword}"${v}: ${c.before} → ${c.after}`);
+    if (c.change === 'declined') declined.push(`"${c.keyword}"${v}: ${c.before} → ${c.after}`);
   }
   const seo = tracking?.history
     ? {
@@ -850,6 +1028,7 @@ export function buildMonthlyReport(input: {
     // Most important first (high → medium → low; the audit's order within a severity).
     issueProgress: buildIssueProgress(prevData?.findings, curData?.findings, input.actions),
     keywordRankings: buildKeywordRankingReport(curData?.facts?.tracking),
+    reviewGap: reviewGapOf(curData?.facts),
     remainingIssues: (curData?.findings || [])
       .filter((f: any) => f.category !== 'data_quality' && !f.verificationOnly)
       .map((f: any, i: number) => ({ title: String(f.title), rank: SEVERITY_RANK[f.severity] ?? 3, i }))
@@ -897,7 +1076,11 @@ export function composeMonthlyWhatsApp(m: MonthlyReport | null | undefined, busi
   // And the one thing on the owner's side holding results back most.
   const fun = m.reviewFunnel;
   if (fun) month.push(`Review requests: ${fun.asked} customers asked → ${fun.clicked} opened the link → ${fun.matched.length} wrote a review`);
-  const missed = (m.summary?.owner || []).find((x) => x.tone === 'missed');
+  // Reviews behind the businesses around them: a short line of its own (the
+  // long report wording would be cut), then the next thing that needs the owner.
+  const gap = m.reviewGap && m.reviewGap.competitorsMedian > m.reviewGap.yours ? m.reviewGap : null;
+  if (gap) month.push(`⚠ Reviews: you ${gap.yours}, businesses around you ~${gap.competitorsMedian} — holding your profile back`);
+  const missed = (m.summary?.owner || []).find((x) => x.tone === 'missed' && !(gap && /^This is hurting your Google profile/.test(x.text)));
   if (missed) month.push(`Needs you: ${missed.text.charAt(0).toLowerCase()}${missed.text.slice(1)}`);
   const r = m.reviews;
   month.push(`New Google reviews: ${r.newReviews}${r.ratingAfter != null ? ` (rating ${r.ratingAfter}★)` : ''}`);

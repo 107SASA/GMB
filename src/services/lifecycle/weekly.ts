@@ -211,6 +211,55 @@ export function reviewAttentionText(input: {
   ].join('\n');
 }
 
+// ── Review collection reminder (weekly, owner) ──────────────────────────────
+
+/**
+ * The weekly "collect reviews" WhatsApp (Dec 2026): what happened with
+ * reviews this week, where the owner stands against the businesses ranking
+ * around them, and why it matters for the Google profile — with the link to
+ * add customers. Counts only from records; the comparison only when the last
+ * report measured it. Sent in the once-a-week review slot (a reviews-need-a-
+ * reply reminder takes that slot first).
+ */
+export function reviewCollectionText(input: {
+  businessName: string;
+  askedThisWeek: number;
+  newReviewsThisWeek: number;
+  totalReviews: number | null;
+  gap?: { yours: number; competitorsMedian: number } | null;
+  postsThisWeek: number;
+  link: string | null;
+}): string {
+  const { businessName, askedThisWeek: asked, newReviewsThisWeek: got, totalReviews, gap, postsThisWeek, link } = input;
+  const s = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const total = totalReviews ?? gap?.yours ?? null;
+  const behind = gap && total != null && gap.competitorsMedian > total ? gap.competitorsMedian - total : 0;
+  const lines = [
+    `• Customers asked for a review: ${asked}`,
+    `• New Google reviews: ${got}`,
+    ...(total != null ? [`• Your Google reviews: ${total}${gap ? ` — businesses ranking around you have about ${gap.competitorsMedian}` : ''}`] : []),
+  ];
+  const impact = asked === 0
+    ? `No customer was asked for a review this week. Reviews are one of the biggest reasons Google shows a business higher on Maps — and to people farther from the shop. Without new reviews your profile grows slowly${behind ? `, and you stay ${behind} behind the businesses around you` : ''}.`
+    : got === 0
+      ? `${s(asked, 'customer was', 'customers were')} asked, but no new review came in yet. Ask right after the visit, when customers are happiest — most people write one only when asked.`
+      : `Good work — ${s(got, 'new review')} this week. Keep asking every customer: each review helps you show up higher and farther away${behind ? ` (${behind} more to match the businesses around you)` : ''}.`;
+  return [
+    `Hi ${businessName},`,
+    '',
+    '*⭐ Your Google reviews this week*',
+    '',
+    ...lines,
+    '',
+    impact,
+    ...(postsThisWeek > 0 ? ['', `This week we published ${s(postsThisWeek, 'post')} on your Google profile for you.`] : []),
+    '',
+    link ? `👉 Add this week's customers and we send them the review request on WhatsApp: ${link}` : "👉 Add this week's customers in Reviews and we send them the review request on WhatsApp.",
+    '',
+    '— Team Growwmatics AI',
+  ].join('\n');
+}
+
 /** ISO week key, e.g. "2026-W40" — one monitoring run per business per week. */
 export function isoWeekKey(d = new Date()): string {
   const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));

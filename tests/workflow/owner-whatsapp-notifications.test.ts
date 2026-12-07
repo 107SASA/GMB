@@ -340,7 +340,7 @@ test('monthly report in quiet hours: queued for the durable job, delivered once 
   assert.equal(await countTo(day.phone), 1);
 });
 
-test('weekly run: the review alert only when reviews need attention, one WhatsApp per week', async (t) => {
+test('weekly run: one review WhatsApp per week — the reply alert first, otherwise the collect-reviews reminder', async (t) => {
   if (skipReason) return t.skip(skipReason);
   const now = new Date();
   // The once-per-week guarantee is WeeklyMonitor's unique index: build it before the first run (a fresh test DB builds it lazily).
@@ -357,8 +357,13 @@ test('weekly run: the review alert only when reviews need attention, one WhatsAp
   const quiet = await workspace();
   await seedReview(quiet.businessId, { response: 'Thanks!', replyStatus: 'POSTED' });
   const r = await m.lifecycle.runWeeklyMonitoring(quiet.businessId, now);
-  assert.notEqual(r.whatsapp, 'review_attention_sent');
-  assert.equal(await countTo(quiet.phone), 0, 'nothing pending and nothing new → no WhatsApp');
+  assert.equal(r.whatsapp, 'review_collection_sent', 'no reply needed → the weekly collect-reviews reminder');
+  assert.equal(await countTo(quiet.phone), 1, 'still only one WhatsApp that week');
+  const [c]: any[] = await sentTo(quiet.phone);
+  assert.match(c.payload.variables['2'], /Your Google reviews this week/);
+  assert.match(c.payload.variables['2'], /Customers asked for a review: 0/);
+  assert.equal((await m.lifecycle.runWeeklyMonitoring(quiet.businessId, now)).status, 'already_ran');
+  assert.equal(await countTo(quiet.phone), 1);
 });
 
 test('"add your business category" WhatsApp: two sends in total; the in-app reminder continues', async (t) => {

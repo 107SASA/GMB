@@ -7,7 +7,8 @@
  * estimated. Missing data is stated, never filled.
  */
 
-import { contentActivityLines, keywordRankingSummary, reviewFunnelSteps } from '@/services/lifecycle/monthly';
+import { Fragment } from 'react';
+import { contentActivityLines, keywordRankingSummary, OWNER_HOLDING_BACK, reviewFunnelSteps } from '@/services/lifecycle/monthly';
 
 const Card = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <div className="bg-surface-container-lowest rounded-2xl border border-outline-variant shadow-sm p-6">
@@ -101,6 +102,11 @@ function MonthSummaryCard({ summary, period }: { summary: any; period: any }) {
         <div className="mt-6 border-t border-outline-variant pt-5">
           <p className="mb-1 text-xs font-bold uppercase tracking-wide text-primary">🤝 Your side this month</p>
           <p className="mb-3 text-xs text-outline">Results come from both of us. Here is what happened on your side, from what was done through Growwmatics AI.</p>
+          {summary.owner.some((x: any) => x.tone === 'missed') && (
+            <p className="mb-3 rounded-xl border border-error/40 bg-error-container/30 p-3 text-sm font-semibold text-on-surface">
+              ⚠ {OWNER_HOLDING_BACK}
+            </p>
+          )}
           <ul className="grid gap-2 md:grid-cols-2">
             {summary.owner.map((x: any, i: number) => (
               <li key={i} className={`rounded-xl border p-3 text-sm ${x.tone === 'done' ? 'border-secondary/30 bg-secondary-container/20' : 'border-error/30 bg-error-container/20'}`}>
@@ -207,25 +213,34 @@ function KeywordRankingsCard({ rankings }: { rankings: any }) {
     <Card title="Keyword rankings">
       <p className="mb-3 text-xs text-on-surface-variant">
         {keywordRankingSummary(rankings)} · same keyword, same location and same search grid as last month — anything else is marked not comparable.
+        {rankings.rows.some((r: any) => r.searchesText) && <> Searches = Google&rsquo;s monthly searches for the phrase across the country. The searches people use most come first; &ldquo;Too few searches&rdquo; means almost nobody types that phrase. &ldquo;Spots&rdquo; are the places we search from around your business (9 spots = a 3 × 3 grid, 1.5 km apart) — showing at more spots means more nearby customers see you.</>}
       </p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase text-outline">
-              <th className="py-1 pr-2">Keyword</th><th className="py-1 px-2">Last month</th><th className="py-1 px-2">Now</th><th className="py-1 px-2">Change</th><th className="py-1 pl-2">History</th>
+              <th className="py-1 pr-2">Keyword</th><th className="py-1 px-2">Searches</th><th className="py-1 px-2">Last month</th><th className="py-1 px-2">Now</th><th className="py-1 px-2">Change</th><th className="py-1 pl-2">History</th>
             </tr>
           </thead>
           <tbody>
             {rankings.rows.map((r: any, i: number) => (
-              <tr key={`${r.keyword}-${r.area}-${i}`} className="border-t border-outline-variant align-top">
+              <Fragment key={`${r.keyword}-${r.area}-${i}`}>
+              {r.priority !== undefined && (i === 0 || !!rankings.rows[i - 1].priority !== !!r.priority) && (
+                <tr><td colSpan={6} className={`pt-3 pb-1 text-xs font-bold uppercase tracking-wide ${r.priority ? 'text-primary' : 'text-outline'}`}>
+                  {r.priority ? 'Searches that bring customers' : 'Other searches we track (few people search these)'}
+                </td></tr>
+              )}
+              <tr className="border-t border-outline-variant align-top">
                 <td className="py-2 pr-2 text-on-surface">{r.keyword}<span className="block text-[10px] text-outline">{r.area}</span></td>
-                <td className="py-2 px-2 text-on-surface-variant">{r.previous}</td>
+                <td className={`py-2 px-2 whitespace-nowrap ${r.searches ? 'font-semibold text-on-surface' : 'text-outline'}`}>{r.searchesText || '—'}</td>
+                <td className={`py-2 px-2 ${r.change === 'not_comparable' ? 'text-outline' : 'text-on-surface-variant'}`}>{r.previous}</td>
                 <td className="py-2 px-2 font-semibold text-on-surface">{r.current}</td>
                 <td className={`py-2 px-2 ${MOVE_CLASS[r.change] || 'text-on-surface-variant'}`}>
                   {r.movement || '—'}<span className="block text-[10px] text-outline">{r.status}</span>
                 </td>
                 <td className="py-2 pl-2 text-xs text-on-surface-variant">{r.history || 'First comparable month'}</td>
               </tr>
+              </Fragment>
             ))}
           </tbody>
         </table>

@@ -691,6 +691,16 @@ function VerifiedResultsBody({ audit, highlightKey }: { audit: Audit; highlightK
           <View>
             <SectionLabel>Monthly optimization report</SectionLabel>
             <Card>
+              {v.monthly.summary && (
+                <>
+                  <LineList title="✅ What we did" items={v.monthly.summary.did} empty="No work reached your Google profile this month." />
+                  <LineList title="📈 Results" items={v.monthly.summary.results} empty="Not enough measured data to compare yet." />
+                  <LineList title="👉 Next steps" items={v.monthly.summary.next} />
+                  <LineList title="🤝 Your side this month" items={v.monthly.summary.owner} />
+                </>
+              )}
+              <LineList title="Reviews: from request to Google review" items={v.monthly.reviewFunnel} />
+              <LineList title={`Everything we did this month (${v.monthly.workLog.length})`} items={v.monthly.workLog} />
               {v.monthly.issueProgress && (
                 <>
                   <LineList title={`✅ Fixed since last report (${v.monthly.issueProgress.fixed.length})`} items={v.monthly.issueProgress.fixed} empty="Nothing from last report is fixed yet." />

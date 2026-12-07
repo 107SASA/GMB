@@ -221,7 +221,7 @@ export async function runWeeklyMonitoring(businessId: string, now = new Date()):
     const [newReviews, unanswered, requestsSent, prevRun, recentAudit, blocked, awaitingOwner, overdue] = await Promise.all([
       Review.find({ businessId, postedAt: { $gte: weekAgo, $lt: now } }).select('rating').lean(),
       Review.countDocuments({ businessId, postedAt: { $gte: monthAgo }, replyCheckedAt: { $exists: true }, replyStatus: { $ne: 'POSTED' }, $or: [{ response: { $exists: false } }, { response: '' }] }),
-      ReviewRequest.countDocuments({ businessId, status: { $in: ['Sent', 'Delivered'] }, sentAt: { $gte: weekAgo, $lt: now } }),
+      ReviewRequest.countDocuments({ businessId, status: { $in: ['Sent', 'Delivered', 'Read'] }, sentAt: { $gte: weekAgo, $lt: now } }),
       WeeklyMonitor.findOne({ businessId, weekKey: { $ne: weekKey }, status: 'done' }).sort({ createdAt: -1 }).select('inputs').lean(),
       Audit.findOne({ businessId, status: 'COMPLETED', fastMode: { $ne: true }, createdAt: { $gte: weekAgo } }).sort({ createdAt: -1 }).select('auditData.comparison').lean(),
       OptimizationAction.countDocuments({ businessId, status: 'BLOCKED' }),

@@ -16,6 +16,46 @@ function pctChange(current: number, previous: number): number | null {
   return Math.round(((current - previous) / previous) * 100);
 }
 
+const DAY_MS = 86_400_000;
+/** How far behind Google usually is, when no reported day can be found. */
+const FALLBACK_LAG_DAYS = 3;
+
+const utcDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+
+/** A newest day under this share of the usual daily views is still being counted. */
+const PARTIAL_DAY_SHARE = 0.5;
+/** Below this many views a day, day-to-day noise is too big to tell. */
+const MIN_USUAL_VIEWS = 5;
+
+/**
+ * The latest day Google has fully reported (stored rows are UTC midnight).
+ * Days not counted yet come back as zeros, and the newest counted day is
+ * often only partly counted (prod, Dec 2026: 4 views against ~30 a day), so
+ * up to 3 such days at the end are skipped too. If nothing is found (new or
+ * quiet profile), assumes the usual lag. Never later than yesterday.
+ */
+async function lastReportedDay(businessId: string, now: Date): Promise<Date> {
+  const yesterday = new Date(utcDay(now).getTime() - DAY_MS);
+  const rows = await GBPInsights.find({
+    businessId,
+    date: { $gte: new Date(yesterday.getTime() - 28 * DAY_MS), $lte: yesterday },
+  })
+    .sort({ date: 1 })
+    .lean() as any[];
+  const activity = (r: any) => (r.views ?? 0) + INTERACTION_FIELDS.reduce((a, f) => a + (r[f] ?? 0), 0);
+  let last = rows.length - 1;
+  while (last >= 0 && activity(rows[last]) === 0) last--;
+  if (last < 0) return new Date(yesterday.getTime() - (FALLBACK_LAG_DAYS - 1) * DAY_MS);
+
+  for (let skipped = 0; skipped < 3 && last >= 14; skipped++) {
+    const before = rows.slice(last - 14, last).map((r) => r.views ?? 0).sort((a, b) => a - b);
+    const usual = before[Math.floor(before.length / 2)];
+    if (usual < MIN_USUAL_VIEWS || (rows[last].views ?? 0) >= usual * PARTIAL_DAY_SHARE) break;
+    last--;
+  }
+  return utcDay(new Date(rows[last].date));
+}
+
 export async function GET(request: NextRequest) {
   const ctx = await requireBusinessContext();
   if (!ctx.ok) return ctx.response;
@@ -41,18 +81,22 @@ export async function GET(request: NextRequest) {
   const needsSync =
     !tokenDoc?.lastSyncAt || new Date(tokenDoc.lastSyncAt) < twentyFiveHoursAgo;
 
-  // --- Date range for current period ---
   const now = new Date();
-  const endDate = new Date(now);
-  endDate.setDate(endDate.getDate() - 1);
-  const startDate = new Date(endDate);
-  startDate.setDate(startDate.getDate() - (range - 1));
+
+  // Google's performance data arrives 3–5 days late, and the API returns the
+  // days it hasn't counted yet as zeros. Counting those zeros made every
+  // profile look like it was dropping (a half-empty "this period" against a
+  // full previous one). Every window below ends on the last day Google has
+  // actually reported (dataThrough), never on "yesterday".
+  const dataThrough = await lastReportedDay(ctx.businessId, now);
+
+  // --- Date range for current period ---
+  const endDate = new Date(dataThrough);
+  const startDate = new Date(endDate.getTime() - (range - 1) * DAY_MS);
 
   // --- Date range for previous period (same length, immediately before) ---
-  const prevEndDate = new Date(startDate);
-  prevEndDate.setDate(prevEndDate.getDate() - 1);
-  const prevStartDate = new Date(prevEndDate);
-  prevStartDate.setDate(prevStartDate.getDate() - (range - 1));
+  const prevEndDate = new Date(startDate.getTime() - DAY_MS);
+  const prevStartDate = new Date(prevEndDate.getTime() - (range - 1) * DAY_MS);
 
   const [currentRows, prevRows] = await Promise.all([
     GBPInsights.find({
@@ -162,7 +206,7 @@ export async function GET(request: NextRequest) {
   sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
   const monthRows = await GBPInsights.find({
     businessId: ctx.businessId,
-    date: { $gte: sixMonthsAgo },
+    date: { $gte: sixMonthsAgo, $lte: dataThrough },
   }).lean();
   const monthBuckets = new Map<string, { views: number; callClicks: number; directionRequests: number }>();
   for (const r of monthRows as any[]) {
@@ -189,7 +233,7 @@ export async function GET(request: NextRequest) {
   // history, and that's a different fact than 0 average views.
   const [beforeRows, afterRows] = await Promise.all([
     GBPInsights.find({ businessId: ctx.businessId, date: { $lt: tokenDoc.connectedAt } }).lean(),
-    GBPInsights.find({ businessId: ctx.businessId, date: { $gte: tokenDoc.connectedAt } }).lean(),
+    GBPInsights.find({ businessId: ctx.businessId, date: { $gte: tokenDoc.connectedAt, $lte: dataThrough } }).lean(),
   ]);
   const avgPerMonth = (rows: any[], field: string): number | null => {
     if (rows.length === 0) return null;
@@ -215,14 +259,21 @@ export async function GET(request: NextRequest) {
   // Deliberately separate from `changes` above (which compares two rolling
   // windows of the selected range). This is the plain "how am I doing this
   // month vs last month" view the Insights page surfaces as its own section.
-  const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-  const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+  // "This month" is the month of the last reported day, counted up to that
+  // day, against the same days of the month before (1–N vs 1–N). Comparing a
+  // few days of this month with all of last month showed every profile -90%.
+  const y = dataThrough.getUTCFullYear();
+  const m = dataThrough.getUTCMonth();
+  const daysSoFar = dataThrough.getUTCDate();
+  const startOfThisMonth = new Date(Date.UTC(y, m, 1));
+  const startOfLastMonth = new Date(Date.UTC(y, m - 1, 1));
+  const daysInLastMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const lastMonthSameDay = new Date(Date.UTC(y, m - 1, Math.min(daysSoFar, daysInLastMonth)));
   const [thisMonthRows, lastMonthRows] = await Promise.all([
-    GBPInsights.find({ businessId: ctx.businessId, date: { $gte: startOfThisMonth } }).lean(),
+    GBPInsights.find({ businessId: ctx.businessId, date: { $gte: startOfThisMonth, $lte: dataThrough } }).lean(),
     GBPInsights.find({
       businessId: ctx.businessId,
-      date: { $gte: startOfLastMonth, $lte: endOfLastMonth },
+      date: { $gte: startOfLastMonth, $lte: lastMonthSameDay },
     }).lean(),
   ]);
   const MONTH_METRICS: [string, string][] = [
@@ -238,8 +289,10 @@ export async function GET(request: NextRequest) {
     ...(available.menuClicks ? [['menuClicks', 'Menu clicks'] as [string, string]] : []),
   ];
   const monthComparison = {
-    thisMonthLabel: startOfThisMonth.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
-    lastMonthLabel: startOfLastMonth.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
+    thisMonthLabel: startOfThisMonth.toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+    lastMonthLabel: startOfLastMonth.toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+    /** Both columns cover days 1–daysCompared of their month. */
+    daysCompared: daysSoFar,
     thisMonthDaysCounted: thisMonthRows.length,
     lastMonthDaysCounted: lastMonthRows.length,
     metrics: MONTH_METRICS.map(([field, label]) => {
@@ -321,6 +374,8 @@ export async function GET(request: NextRequest) {
     keywordStatus,
     reportKeywords,
     lastSyncAt: tokenDoc?.lastSyncAt ?? null,
+    /** Last day Google has reported; every period above ends here. */
+    dataThrough: dataThrough.toISOString().slice(0, 10),
     googleEmail: tokenDoc?.googleEmail ?? null,
     summary,
     changes,

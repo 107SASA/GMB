@@ -7,7 +7,7 @@
  * estimated. Missing data is stated, never filled.
  */
 
-import { contentActivityLines, keywordRankingSummary } from '@/services/lifecycle/monthly';
+import { contentActivityLines, keywordRankingSummary, reviewFunnelSteps } from '@/services/lifecycle/monthly';
 
 const Card = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <div className="bg-surface-container-lowest rounded-2xl border border-outline-variant shadow-sm p-6">
@@ -57,6 +57,150 @@ function IssueProgressSections({ progress, improved }: { progress: any; improved
 
 const MOVE_CLASS: Record<string, string> = { improved: 'text-secondary', declined: 'text-error' };
 
+const WORK_TYPE: Record<string, string> = { post: 'Google post', profile: 'Profile change', photo: 'Photo', review_reply: 'Review reply', review_request: 'Review requests' };
+const OUTCOME_CLASS: Record<string, string> = {
+  live: 'bg-secondary-container/50 text-on-secondary-container',
+  waiting: 'bg-primary-fixed/60 text-primary',
+  not_live: 'bg-error-container/50 text-error',
+  discarded: 'bg-surface-container text-on-surface-variant',
+};
+
+const TONE: Record<string, { icon: string; cls: string }> = {
+  up: { icon: '▲', cls: 'text-secondary' },
+  steady: { icon: '●', cls: 'text-outline' },
+  down: { icon: '▼', cls: 'text-error' },
+};
+
+/** The month in three parts, shown first: what we did → results → next steps (monthly.ts buildMonthSummary). */
+function MonthSummaryCard({ summary, period }: { summary: any; period: any }) {
+  return (
+    <div className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-6 shadow-sm">
+      <h3 className="text-lg font-bold text-on-surface">Your month with Growwmatics AI</h3>
+      <p className="mb-5 text-xs text-outline">{fmtDate(period?.start)} – {fmtDate(period?.end)}</p>
+      <div className="grid gap-5 md:grid-cols-3">
+        <div>
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-primary">✅ What we did</p>
+          {summary.did?.length
+            ? <ul className="space-y-1.5 text-sm text-on-surface">{summary.did.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>
+            : <Empty text="No work reached your Google profile this month." />}
+        </div>
+        <div>
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-primary">📈 Results</p>
+          {summary.results?.length
+            ? <ul className="space-y-1.5 text-sm text-on-surface">{summary.results.map((x: any, i: number) => (
+                <li key={i} className="flex gap-2"><span className={`${TONE[x.tone]?.cls} text-xs leading-5`}>{TONE[x.tone]?.icon}</span><span>{x.text}</span></li>
+              ))}</ul>
+            : <Empty text="Not enough measured data to compare yet." />}
+        </div>
+        <div>
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-primary">👉 Next steps</p>
+          <ul className="space-y-1.5 text-sm text-on-surface">{(summary.next || []).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>
+        </div>
+      </div>
+      {summary.owner?.length > 0 && (
+        <div className="mt-6 border-t border-outline-variant pt-5">
+          <p className="mb-1 text-xs font-bold uppercase tracking-wide text-primary">🤝 Your side this month</p>
+          <p className="mb-3 text-xs text-outline">Results come from both of us. Here is what happened on your side, from what was done through Growwmatics AI.</p>
+          <ul className="grid gap-2 md:grid-cols-2">
+            {summary.owner.map((x: any, i: number) => (
+              <li key={i} className={`rounded-xl border p-3 text-sm ${x.tone === 'done' ? 'border-secondary/30 bg-secondary-container/20' : 'border-error/30 bg-error-container/20'}`}>
+                <span className="font-semibold text-on-surface">{x.tone === 'done' ? '✔ ' : '⚠ '}{x.text}</span>
+                {x.why && <span className="mt-1 block text-xs text-on-surface-variant">{x.why}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Review requests, step by step — where the chain from "ask" to "review" stops. */
+function ReviewFunnelCard({ funnel }: { funnel: any }) {
+  const steps = reviewFunnelSteps(funnel);
+  const top = Math.max(1, ...steps.map((x) => x.count));
+  return (
+    <Card title="Reviews: from request to Google review">
+      <div className="space-y-2">
+        {steps.map((st, i) => (
+          <div key={i}>
+            <div className="flex items-baseline justify-between text-sm">
+              <span className="text-on-surface">{st.label}</span>
+              <span className={`font-bold ${st.count === 0 ? 'text-error' : 'text-on-surface'}`}>{st.count}</span>
+            </div>
+            <div className="mt-1 h-2 rounded-full bg-surface-container">
+              <div className={`h-2 rounded-full ${st.count === 0 ? 'bg-error/40' : 'bg-primary'}`} style={{ width: `${Math.max(st.count ? 4 : 0, Math.round((st.count / top) * 100))}%` }} />
+            </div>
+            {st.note && <p className="mt-0.5 text-[10px] text-outline">{st.note}</p>}
+          </div>
+        ))}
+      </div>
+      <p className="mt-4 text-sm text-on-surface-variant">
+        New Google reviews this month, from anyone: <strong className="text-on-surface">{funnel.newReviewsOnGoogle ?? 0}</strong>
+        {funnel.failed ? <span className="block text-xs text-outline">{funnel.failed} request{funnel.failed === 1 ? '' : 's'} could not be delivered (wrong number or not on WhatsApp).</span> : null}
+        {funnel.privateNotes ? <span className="block text-xs text-outline">{funnel.privateNotes} unhappy customer{funnel.privateNotes === 1 ? '' : 's'} sent you a private note instead — see Reviews.</span> : null}
+      </p>
+      {funnel.matched?.length > 0 && (
+        <ul className="mt-2 space-y-1 text-xs text-on-surface-variant">
+          {funnel.matched.map((r: any, i: number) => <li key={i}>⭐ {r.rating ?? '—'}★ by {r.name} · {fmtDate(r.at)}</li>)}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/** Every item done this month, dated, with where it ended up (monthly.ts buildWorkLog). */
+function WorkLogCard({ log }: { log: any }) {
+  const c = log.counts || {};
+  const chips = [
+    [c.live, 'live on Google', 'live'],
+    [c.waiting, 'waiting for you', 'waiting'],
+    [c.not_live, 'not applied', 'not_live'],
+    [c.discarded, 'you chose to skip', 'discarded'],
+  ].filter(([n]) => n > 0) as Array<[number, string, string]>;
+  return (
+    <Card title={`Everything we did for your profile this month (${log.items.length})`}>
+      {chips.length > 0 && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          {chips.map(([n, label, k]) => <span key={k} className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${OUTCOME_CLASS[k]}`}>{n} {label}</span>)}
+        </div>
+      )}
+      {log.items.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs uppercase text-outline">
+                <th className="py-1 pr-2">Date</th><th className="py-1 px-2">What</th><th className="py-1 px-2">Details</th><th className="py-1 pl-2">Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {log.items.map((it: any, i: number) => (
+                <tr key={i} className="border-t border-outline-variant align-top">
+                  <td className="py-2 pr-2 whitespace-nowrap text-on-surface-variant">{it.at ? fmtDate(it.at) : '—'}</td>
+                  <td className="py-2 px-2 text-on-surface">
+                    <span className="block text-[10px] font-bold uppercase tracking-wide text-outline">{WORK_TYPE[it.type] || it.type}</span>
+                    {it.title}
+                    {it.detail && <span className="block text-[11px] text-outline">{it.detail}</span>}
+                  </td>
+                  <td className="py-2 px-2 text-xs text-on-surface-variant">
+                    {it.before != null || it.after != null ? (
+                      <div className="space-y-1">
+                        <div><span className="font-semibold text-outline">Before: </span><span className="whitespace-pre-line">{it.before}</span></div>
+                        <div><span className="font-semibold text-outline">{it.outcome === 'live' ? 'Now: ' : 'Proposed: '}</span><span className="whitespace-pre-line">{it.after}</span></div>
+                      </div>
+                    ) : '—'}
+                  </td>
+                  <td className="py-2 pl-2"><span className={`inline-block rounded-lg px-2 py-0.5 text-xs font-medium ${OUTCOME_CLASS[it.outcome] || ''}`}>{it.outcomeText}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <Empty text="Nothing was done for your profile through Growwmatics AI this period." />}
+    </Card>
+  );
+}
+
 /** Every tracked keyword: last month, now, places moved, and its comparable history. */
 function KeywordRankingsCard({ rankings }: { rankings: any }) {
   return (
@@ -102,6 +246,12 @@ export default function MonthlySections({ monthly }: { monthly: any }) {
           {fmtDate(m.period?.start)} – {fmtDate(m.period?.end)} · compared with your previous connected audit
         </div>
       </div>
+
+      {m.summary && <MonthSummaryCard summary={m.summary} period={m.period} />}
+
+      {m.reviewFunnel && <ReviewFunnelCard funnel={m.reviewFunnel} />}
+
+      {m.workLog && <WorkLogCard log={m.workLog} />}
 
       {m.issueProgress && <IssueProgressSections progress={m.issueProgress} improved={m.improved || []} />}
 

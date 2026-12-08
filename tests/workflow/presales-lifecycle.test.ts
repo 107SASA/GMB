@@ -341,7 +341,7 @@ test('existing report-ready delivery still sends once for a completed free repor
   await m.fns.sendReportReadyNotification.fn({ event: { data: { auditId: p.auditId } }, step });
   const sent = await rows(p.phone);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].payload.contentSid, 'HXreport_ready_test');
+  assert.notEqual(sent[0].payload.contentSid, 'HXreport_ready_test', 'Utility message, not the Marketing report-ready template');
 });
 
 // ── Review follow-ups: consent / STOP through the real webhook, quiet hours,

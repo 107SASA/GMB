@@ -115,7 +115,8 @@ export default function AuditResultsDashboard({ auditId }: { auditId: string }) 
       const res  = await fetch(`/api/audit/${auditId}/share`, { method: 'POST' });
       const json = await res.json();
       if (!json.success) throw new Error(json.error);
-      const url = `${window.location.origin}/reports/${json.token}`;
+      // Same public page as the free report a lead opens (one layout everywhere).
+      const url = `${window.location.origin}/free-report/result?auditId=${json.token}`;
       setShareUrl(url);
     } catch (err) {
       console.error('[handleShare]', err);

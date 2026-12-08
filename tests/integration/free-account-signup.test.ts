@@ -50,9 +50,11 @@ test('in-app free report: starting one is for Free CRM workspaces only; the full
   const src = read('src/app/api/app/free-report/route.ts');
   assert.ok(src.indexOf('freeCrmAllowed(') < src.indexOf('startOrReuseFreeReport('));
   assert.match(src, /reportShareLink\(audit\._id, userId, \{ app: true \}\)/);
+  // Old /reports/<token> links land on the same full report page, app mode kept.
   const page = read('src/app/reports/[token]/page.tsx');
-  assert.match(page, /get\('app'\) === '1'/);
-  assert.match(page, /\{!appMode && \(/);
+  assert.match(page, /redirect\(`\/free-report\/result\?auditId=\$\{token\}\$\{app === '1' \? '&app=1' : ''\}`\)/);
+  const result = read('src/app/free-report/result/page.tsx');
+  assert.match(result, /get\('app'\) === '1'/);
 });
 
 test('WhatsApp: free accounts get their own reply (report + plans), not "complete your payment"', () => {

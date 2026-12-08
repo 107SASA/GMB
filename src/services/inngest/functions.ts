@@ -2156,13 +2156,8 @@ export const sendReportReadyNotification = inngest.createFunction(
       const { default: Audit } = await import('@/models/Audit');
       const { default: Business } = await import('@/models/Business');
       const { default: User } = await import('@/models/User');
-      const { WA_TEMPLATES } = await import('@/lib/whatsappTemplates');
-
-      if (!WA_TEMPLATES.reportReady) {
-        const { templateConfigMissing } = await import('@/lib/whatsappDiagnostics');
-        templateConfigMissing({ feature: 'report-ready', template: 'copy_of_growwmatics_report_ready', envKey: 'TWILIO_TEMPLATE_REPORT_READY' });
-        return { skip: 'TEMPLATE_CONFIG_MISSING' as const };
-      }
+      const base = (process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || '').replace(/\/$/, '');
+      if (!/^https?:\/\//.test(base)) return { skip: 'no absolute app URL for the report link' as const };
 
       const audit: any = await Audit.findById(auditId).lean();
       if (!audit || audit.status !== 'COMPLETED') return { skip: 'audit not completed' as const };
@@ -2183,22 +2178,25 @@ export const sendReportReadyNotification = inngest.createFunction(
       const phone = owner?.phone || business.phone;
       if (!phone) return { skip: 'no phone' as const };
 
-      const { sendTemplateMessage } = await import('@/services/twilio/client');
-      // The button opens /free-report/result?auditId={{3}} on the lead's phone,
-      // where they are not signed in: {{3}} is a share token, not the audit id.
+      // The lead asked for this report, so it goes out as a Utility message:
+      // free text inside the 24h window, else the approved notification
+      // template (sendOutboundMessage picks). The old report-ready template is
+      // Marketing, and Meta refused ~40% of those sends (63049, Nov–Dec 2026)
+      // — the lead never got the report they asked for.
+      // The link opens on the lead's phone, signed out: a share token, not the audit id.
+      const { sendOutboundMessage } = await import('@/services/whatsapp/send');
+      const { reportReadyText } = await import('@/lib/whatsappOutbound');
       const { reportShareToken } = await import('@/services/report/reportShareLink');
-      const res = await sendTemplateMessage(phone, WA_TEMPLATES.reportReady, {
-        '1': usablePersonName(owner?.fullName) || business.name || 'there',
-        '2': business.name || 'your business',
-        '3': await reportShareToken(String(audit._id), 'report-ready'),
-      }, business._id.toString());
+      const name = usablePersonName(owner?.fullName) || business.name || 'there';
+      const link = `${base}/free-report/result?auditId=${await reportShareToken(String(audit._id), 'report-ready')}`;
+      const res = await sendOutboundMessage(phone, reportReadyText(name, business.name || 'your business', link), undefined, business._id.toString(), undefined, name);
 
       if (res.success) {
         // Send-once guard so a retried event doesn't double-message.
         await Business.updateOne({ _id: business._id }, { $set: { reportReadySentAt: new Date() } });
       } else {
         const { logWhatsAppDiagnostic, redactPhone } = await import('@/lib/whatsappDiagnostics');
-        logWhatsAppDiagnostic({ event: 'whatsapp_send_failed', feature: 'report-ready', kind: res.errorKind || 'SEND_FAILED', template: 'copy_of_growwmatics_report_ready', errorCode: res.errorCode, correlationId: res.correlationId, recipient: redactPhone(phone), detail: `audit ${auditId}` });
+        logWhatsAppDiagnostic({ event: 'whatsapp_send_failed', feature: 'report-ready', kind: res.errorKind || 'SEND_FAILED', template: 'new_growwmatics_notification', errorCode: res.errorCode, correlationId: res.correlationId, recipient: redactPhone(phone), detail: `audit ${auditId}` });
       }
       return { sent: res.success };
     });

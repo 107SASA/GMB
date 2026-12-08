@@ -265,3 +265,18 @@ export function bookingAfterWhatsAppResult<T extends { status: string; calendarE
 ): T & { rollback: false; whatsappDelivered: boolean } {
   return { ...booking, rollback: false, whatsappDelivered: send.success };
 }
+
+/**
+ * "Your free report is ready" for a lead who asked for one — transactional
+ * (Utility) copy only: what they asked for and the link to it, no offer.
+ * Read well as free text and, flattened, as the notification template's {{2}}.
+ */
+export function reportReadyText(name: string, businessName: string, link: string): string {
+  return composeOwnerMessage({
+    name,
+    body: `The free Google Business Profile report you asked for is ready for ${businessName}: your score, where you show up on Google, and what to fix first.`,
+    linkLabel: 'Open your report',
+    link,
+    noLinkText: '',
+  });
+}

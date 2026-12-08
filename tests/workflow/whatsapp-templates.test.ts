@@ -333,7 +333,7 @@ test('delivery callbacks: delivered/read are recorded as evidence; a failure kee
   assert.match(logs.join('\n'), /async 63016/);
 });
 
-test('contract: report-ready sends {{1}},{{2}} and a bare share token as {{3}} (the lead opens it signed out)', async (t) => {
+test('report-ready goes out as the Utility notification (never the Marketing template Meta declines) with a signed-out share link', async (t) => {
   if (skipReason) return t.skip(skipReason);
   const p = phone();
   const userId = new m.mongoose.Types.ObjectId();
@@ -341,28 +341,22 @@ test('contract: report-ready sends {{1}},{{2}} and a bare share token as {{3}} (
   await m.User.create({ _id: userId, fullName: 'Asha Rao', email: 'asha-rr@example.invalid', phone: p, role: 'CLIENT' } as any);
   const audit = await m.Audit.create({ tenantId: String(b._id), userId: String(userId), organizationId: 'org', businessId: b._id, businessName: b.name, location: 'Pune', status: 'COMPLETED', fastMode: true } as any);
   const step = { run: async (_n: string, cb: () => any) => cb(), sleep: async () => {}, sendEvent: async () => {} };
+  calls.length = 0;
   await m.fns.sendReportReadyNotification.fn({ event: { data: { auditId: String(audit._id) } }, step });
-  const sent = calls.find((c) => c.contentSid === LIVE.TWILIO_TEMPLATE_REPORT_READY)!;
-  assert.deepEqual(Object.keys(sent.variables!).sort(), LIVE_PLACEHOLDERS[LIVE.TWILIO_TEMPLATE_REPORT_READY]);
-  const token = sent.variables!['3'];
-  assert.match(token, /^[a-f0-9]{48}$/, 'a share token, not a full URL — the approved button already has ?auditId=');
+  assert.ok(!calls.some((c) => c.contentSid === LIVE.TWILIO_TEMPLATE_REPORT_READY), 'the Marketing template is not used');
+  const sent = calls.find((c) => c.contentSid === LIVE.TWILIO_TEMPLATE_NOTIFICATION)!;
+  assert.ok(sent, 'sent through the Utility notification template (window closed)');
+  assert.deepEqual(Object.keys(sent.variables!).sort(), LIVE_PLACEHOLDERS[LIVE.TWILIO_TEMPLATE_NOTIFICATION]);
+  assert.match(sent.variables!['2'], /report you asked for is ready for Asha Bakery/);
+  const token = sent.variables!['2'].match(/\/free-report\/result\?auditId=([a-f0-9]{48})/)?.[1];
+  assert.ok(token, 'a share token in the link, not the audit id');
   const { default: ReportShare } = await import('../../src/models/ReportShare');
   const share: any = await ReportShare.findOne({ token }).lean();
   assert.equal(String(share?.auditId), String(audit._id), 'opens this report without signing in (/api/reports/[token])');
-  assert.equal(sent.variables!['2'], 'Asha Bakery');
 
-  const saved = m.templates.WA_TEMPLATES.reportReady;
-  (m.templates.WA_TEMPLATES as any).reportReady = '';
-  try {
-    calls.length = 0;
-    logs.length = 0;
-    const out = await m.fns.sendReportReadyNotification.fn({ event: { data: { auditId: String(audit._id) } }, step });
-    assert.equal(calls.length, 0);
-    assert.match(logs.join('\n'), /TEMPLATE_CONFIG_MISSING.*copy_of_growwmatics_report_ready/);
-    void out;
-  } finally {
-    (m.templates.WA_TEMPLATES as any).reportReady = saved;
-  }
+  calls.length = 0;
+  await m.fns.sendReportReadyNotification.fn({ event: { data: { auditId: String(audit._id) } }, step });
+  assert.equal(calls.length, 0, 'sent once');
 });
 
 test('contract: payment_received {{1}} only; review requests: Utility {{3}} = token, legacy {{3}} = Place ID', async (t) => {

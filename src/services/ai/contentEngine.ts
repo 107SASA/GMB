@@ -1,12 +1,10 @@
-import Groq from 'groq-sdk';
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import { POSTS_PER_WEEK } from '@/lib/contentConfig';
 import { GROQ_MODEL } from '@/lib/aiModel';
 
 export { POSTS_PER_WEEK };
 
-const groq = new Groq({
-  apiKey: process.env.GROQ_API_KEY,
-});
+const groq = createAiClient();
 
 export interface ContentGenerationRequest {
   businessName: string;

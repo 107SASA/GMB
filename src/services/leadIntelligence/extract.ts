@@ -1,4 +1,4 @@
-import Groq from 'groq-sdk';
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import mongoose from 'mongoose';
 import dbConnect from '@/lib/mongodb';
 import { GROQ_MODEL } from '@/lib/aiModel';
@@ -21,7 +21,7 @@ import {
 
 export { VALID_BUYING_SIGNAL_TYPES, type BuyingSignalType };
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+const groq = createAiClient();
 
 const VALID_INTENTS = [
   'EXPLORING', 'LEARNING', 'PROBLEM_AWARE', 'SOLUTION_AWARE',

@@ -15,6 +15,7 @@
  *
  * Everything except `judgeCompetitors` is pure and unit-tested.
  */
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import crypto from 'crypto';
 
 export type Verdict = 'yes' | 'no' | 'unsure';
@@ -143,10 +144,9 @@ export async function judgeCompetitors(
   }
   if (!process.env.GROQ_API_KEY) return { judgements: null, saved: null, reused: false, error: 'GROQ_API_KEY not set' };
   try {
-    const Groq = (await import('groq-sdk')).default;
     const { GROQ_MODEL } = await import('@/lib/aiModel');
     const { withGroqRetry } = await import('@/lib/groqRetry');
-    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY, maxRetries: 0 });
+    const groq = createAiClient({ maxRetries: 0 });
     const res: any = await withGroqRetry(() => groq.chat.completions.create({
       model: process.env.FREE_REPORT_AI_MODEL || GROQ_MODEL,
       messages: [{ role: 'user', content: judgePrompt(target, list) }],

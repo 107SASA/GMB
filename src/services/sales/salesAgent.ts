@@ -1,4 +1,4 @@
-import Groq from 'groq-sdk';
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import dbConnect from '@/lib/mongodb';
 import { GROQ_MODEL } from '@/lib/aiModel';
 import { usablePersonName } from '@/lib/personName';
@@ -51,7 +51,7 @@ function currentTimeLine(): string {
   return `Current date/time: ${weekday}, ${now.day} ${month} ${now.year}, ${time} IST.`;
 }
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+const groq = createAiClient();
 
 export function firstName(name?: string): string {
   const n = (name || '').trim().split(/\s+/)[0];

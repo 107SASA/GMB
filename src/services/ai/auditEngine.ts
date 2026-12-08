@@ -1,11 +1,11 @@
-import Groq from 'groq-sdk';
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import { GROQ_MODEL } from '@/lib/aiModel';
 import { withGroqRetry } from '@/lib/groqRetry';
 import { qualifyCompletionInProse } from '@/lib/profileCompletion';
 import { describeEvidence, GROWWMATICS_CAPABILITIES, type Evidence, type Finding } from '@/services/audit/findings';
 import { allowedNumbersFrom, allReviewsReplied, hasGenericPlaceholder, isRedundantReplyTask, namesIdentityAttribute, assertsGbpContent, claimsCausation, claimsFabricatedOutcome, claimsUnsupportedCapability, groundItems, groundText, inventedClaimChecker, type ClaimContext } from '@/services/audit/validateAudit';
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+const groq = createAiClient();
 
 export interface AuditEngineOptions {
   /** Feature 2B — Improvement Plan Duration selector (30 / 45 / 90 days). */

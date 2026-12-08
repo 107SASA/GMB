@@ -1,3 +1,4 @@
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import { inngest } from "./client";
 import dbConnect from "@/lib/mongodb";
 import Lead from "@/models/Lead";
@@ -50,7 +51,6 @@ export const processWhatsappMessage = inngest.createFunction(
     const { default: ConversationThread } = await import("@/models/ConversationThread");
     const { default: BusinessAIConfig } = await import("@/models/BusinessAIConfig");
     const { default: Activity } = await import("@/models/Activity");
-    const { Groq } = await import("groq-sdk");
 
     const phone = from.replace('whatsapp:', '');
 
@@ -239,7 +239,7 @@ export const processWhatsappMessage = inngest.createFunction(
         content: msg.messageText
       }));
 
-      const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+      const groq = createAiClient();
       const contextBlock = appointmentOutcome?.contextBlock;
       // AGENT_SCOPE_GUARDRAIL prepended in code — this whole PROMPT/TONE/RULES
       // string is otherwise 100% business-owner/admin-editable (BusinessAIConfig)
@@ -321,12 +321,11 @@ export const processWhatsappMessage = inngest.createFunction(
 
     // 6. Detect booking intent and create Appointment record if confirmed
     await step.run("detect-booking", async () => {
-      const { Groq } = await import("groq-sdk");
       const { default: LeadModel } = await import("@/models/Lead");
       const { default: AppointmentModel } = await import("@/models/Appointment");
       const { default: ActivityModel } = await import("@/models/Activity");
 
-      const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+      const groq = createAiClient();
 
       let classifyResult: {
         isBooking: boolean;
@@ -1321,8 +1320,7 @@ export const processReviewCampaign = inngest.createFunction(
         msg = fillTemplate(config.initialMessage, templateVars);
       } else {
         try {
-          const { Groq } = await import("groq-sdk");
-          const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+          const groq = createAiClient();
           const prompt = `You are a customer success assistant. Write a short, warm, 2-sentence WhatsApp review request for ${templateVars.name} from ${businessName}. Mention they recently got ${templateVars.service}. Ask them to leave a review using this link: ${trackLink}. Include: Reply STOP to opt-out.`;
           const response = await groq.chat.completions.create({
             messages: [{ role: 'system', content: prompt }],

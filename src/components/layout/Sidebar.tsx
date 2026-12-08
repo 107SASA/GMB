@@ -59,69 +59,9 @@ const sidebarLinks = [
   { name: "Profile", icon: "person", href: "/dashboard/profile" },
 ];
 
-function UsagePill() {
-  const [used, setUsed] = useState<number | null>(null);
-  const [limit, setLimit] = useState<number | null>(null);
-  const [active, setActive] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    fetch("/api/user/usage")
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success) {
-          setUsed(json.data.usage.aiGenerationsUsed);
-          setLimit(json.data.limits.maxAIGenerations);
-        }
-      })
-      .catch(() => {});
-
-    fetch("/api/billing/status")
-      .then((r) => r.json())
-      .then((json) => setActive(!json?.workspace || !!json.workspace.isActive))
-      .catch(() => setActive(false));
-  }, []);
-
-  if (active !== true) return null;
-  if (used === null || limit === null) return null;
-
-  const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
-  const isFull = pct >= 100;
-  const isWarning = pct >= 80 && !isFull;
-
-  return (
-    <Link
-      href="/dashboard/billing"
-      className="block mb-3 px-3 py-2.5 bg-surface-container-lowest border border-outline-variant rounded-lg hover:bg-primary-fixed hover:border-primary-fixed-dim transition-colors group"
-    >
-      <div className="flex items-center justify-between mb-1.5">
-        <div className="flex items-center gap-1.5 text-on-surface-variant group-hover:text-primary transition-colors">
-          <MaterialIcon name="smart_toy" size={14} />
-          <span className="text-[11px] font-semibold">AI Generations</span>
-        </div>
-        <span
-          className={cn(
-            "text-[11px] font-bold",
-            isFull ? "text-error" : isWarning ? "text-on-surface-variant" : "text-on-surface"
-          )}
-        >
-          {used}/{limit}
-        </span>
-      </div>
-      <div className="h-1.5 bg-surface-container-high rounded-full overflow-hidden">
-        <div
-          className={cn(
-            "h-full rounded-full transition-all",
-            isFull ? "bg-error" : isWarning ? "bg-outline" : "bg-primary"
-          )}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-      {isFull && (
-        <p className="text-[10px] text-error font-semibold mt-1">Limit reached · Upgrade</p>
-      )}
-    </Link>
-  );
-}
+// The "AI Generations 0/100" sidebar meter was removed (Dec 2026), matching
+// the billing page (removed Sep 2026, owner's call): display only — the limit
+// itself still applies (checkUsageLimit('aiGenerations') in featureGating.ts).
 
 /**
  * "Upgrade Plan" CTA — this is single-plan billing (there is only one
@@ -393,7 +333,6 @@ export function Sidebar() {
         </div>
 
         <div className="mt-auto p-6 space-y-2">
-          <UsagePill />
           {/* "Support / Settings" used to duplicate the "Settings" nav item
               above (both pointed at /dashboard/settings) — removed rather
               than kept as a second link to the same page. */}

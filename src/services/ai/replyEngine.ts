@@ -1,4 +1,4 @@
-import { Groq } from "groq-sdk";
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import { GROQ_MODEL } from "@/lib/aiModel";
 
 export interface ReplyResult {
@@ -39,7 +39,7 @@ export async function generateReviewReply(params: {
   /** @deprecated see uspLine. */
   mustInclude?: string[];
 }): Promise<ReplyResult> {
-  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+  const groq = createAiClient();
 
   const reviewer = params.reviewer && !/^(a google user|anonymous)$/i.test(params.reviewer) ? params.reviewer : null;
   const facts = params.factsBlock ?? [`Business: ${params.businessName}`, params.uspLine ? `Owner-stated differentiator: ${params.uspLine}` : ''].filter(Boolean).join('\n');

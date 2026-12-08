@@ -1,4 +1,4 @@
-import Groq from 'groq-sdk';
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import { GROQ_MODEL } from '@/lib/aiModel';
 import { withGroqRetry } from '@/lib/groqRetry';
 import {
@@ -18,7 +18,7 @@ import { brandPhrase } from '@/services/audit/facts';
 import { buildCompetitorInsights } from '@/services/intel/competitorInsights';
 import { isGroundedKeywordProposal, toSearchPhrase } from '@/services/intel/searchTerms';
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+const groq = createAiClient();
 
 export type ReportDepth = 'free' | 'full';
 

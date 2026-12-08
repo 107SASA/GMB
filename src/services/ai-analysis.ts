@@ -1,16 +1,14 @@
-import Groq from "groq-sdk";
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import { GROQ_MODEL } from "@/lib/aiModel";
 
-let groq: Groq | null = null;
+let groq: AiClient | null = null;
 
 function getGroq() {
   if (!groq) {
     if (!process.env.GROQ_API_KEY) {
       console.warn("GROQ_API_KEY is missing. AI analysis will fail.");
     }
-    groq = new Groq({
-      apiKey: process.env.GROQ_API_KEY || "",
-    });
+    groq = createAiClient();
   }
   return groq;
 }

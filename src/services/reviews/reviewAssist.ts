@@ -1,4 +1,4 @@
-import Groq from 'groq-sdk';
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import dbConnect from '@/lib/mongodb';
 import { GROQ_MODEL } from '@/lib/aiModel';
 import { withGroqRetry } from '@/lib/groqRetry';
@@ -92,7 +92,7 @@ async function aiDraft(ctx: ReviewPageContext, prompt: string): Promise<string |
   if (!process.env.GROQ_API_KEY) return null;
   const started = Date.now();
   try {
-    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+    const groq = createAiClient();
     // The customer is waiting on the page: one short retry, then the template.
     const res: any = await withGroqRetry(
       () => groq.chat.completions.create({

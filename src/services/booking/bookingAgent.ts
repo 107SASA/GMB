@@ -1,4 +1,4 @@
-import Groq from 'groq-sdk';
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import dbConnect from '@/lib/mongodb';
 import { GROQ_MODEL } from '@/lib/aiModel';
 import BookingAgentConfig from '@/models/BookingAgentConfig';
@@ -14,7 +14,7 @@ import { getBusinessNow, friendlyDateLabel, friendlyTimeLabel } from '@/services
 import { pickOfferedSlotIndex } from '@/services/whatsapp/slotButtons';
 import { displayTimezone } from '@/lib/whatsappOutbound';
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+const groq = createAiClient();
 
 // GrowwMatics itself operates on IST — same default every other platform-side
 // cron/agent in this codebase uses (see Business.ts's timezone default,

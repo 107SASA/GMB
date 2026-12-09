@@ -1,4 +1,4 @@
-import Groq from 'groq-sdk';
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import dbConnect from '@/lib/mongodb';
 import { GROQ_MODEL } from '@/lib/aiModel';
 import User from '@/models/User';
@@ -7,7 +7,7 @@ import Audit from '@/models/Audit';
 import type { ISupportConversation } from '@/models/SupportConversation';
 import { AGENT_SCOPE_GUARDRAIL } from '@/lib/agentGuardrails';
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+const groq = createAiClient();
 
 // Groq/network failure, or a response the model returned empty — same
 // "never leave the customer with silence" reasoning as

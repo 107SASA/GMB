@@ -28,8 +28,8 @@
  *  - nurtureSchedulerTick (a due EXECUTE_NBA ScheduledAction): proactive
  *    nurture step.
  */
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import mongoose from 'mongoose';
-import Groq from 'groq-sdk';
 import dbConnect from '@/lib/mongodb';
 import Lead, { type ILead } from '@/models/Lead';
 import { GROQ_MODEL } from '@/lib/aiModel';
@@ -45,7 +45,7 @@ import type { SalesAgentConfigShape } from '@/lib/salesAgentDefaults';
 
 export { EXECUTABLE_NBA_ACTIONS, isExecutableNbaAction } from './executableActions';
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+const groq = createAiClient();
 
 export interface ExecuteContext {
   /** Recent conversation, oldest first — for grounding the composed reply. */

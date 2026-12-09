@@ -295,6 +295,9 @@ test('super-admin CRM untouched: no admin / sales-agent / nurture / lead-engine 
     // "Hot leads" on the admin overview: free-report requests / views counted
     // on the business (read-only card + endpoint). No CRM behaviour changes.
     'src/app/admin/page.tsx', 'src/app/api/admin/hot-report-leads/route.ts',
+    // One AI client (src/lib/aiClient.ts, Dec 2026): the sales agent builds its
+    // client with createAiClient() instead of new Groq() — same calls, no CRM change.
+    'src/services/sales/salesAgent.ts',
   ]);
   const isGrowthPartnerAdmin = (f: string) =>
     f.startsWith('src/app/admin/growth-partners/') ||
@@ -361,6 +364,9 @@ test('super-admin CRM untouched in SHARED files: every platform block identical 
       // + products autopilot (Nov 2026, not CRM): weekly Google product post
       //   for workspaces that turned it on (services/products/productPosts.ts).
       'productAutopilotCron',
+      // + one AI client (src/lib/aiClient.ts, Dec 2026, not CRM): the WhatsApp
+      //   reply job builds createAiClient() instead of new Groq() — same calls.
+      'processWhatsappMessage',
       // + free accounts (docs/FREE_ACCOUNT_REGISTRATION_PLAN.md, not the platform CRM's
       //   behaviour): daily free-account usage / "needs a call" sync, the 90-day
       //   clean-up of never-verified shadow accounts (dry run by default), and the

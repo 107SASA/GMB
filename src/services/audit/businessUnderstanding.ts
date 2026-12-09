@@ -16,6 +16,7 @@
  *
  * Everything except `understandBusiness` is pure and unit-tested.
  */
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import crypto from 'crypto';
 
 /** Google's own 19 place-type groups (Places API "Table A"). */
@@ -409,10 +410,9 @@ export async function understandBusiness(
   if (isUnderstandingReusable(opts.saved, input, now)) return { understanding: opts.saved, reused: true, error: null };
   if (!process.env.GROQ_API_KEY) return { understanding: null, reused: false, error: 'GROQ_API_KEY not set' };
   try {
-    const Groq = (await import('groq-sdk')).default;
     const { GROQ_MODEL } = await import('@/lib/aiModel');
     const { withGroqRetry } = await import('@/lib/groqRetry');
-    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY, maxRetries: 0 });
+    const groq = createAiClient({ maxRetries: 0 });
     const res: any = await withGroqRetry(() => groq.chat.completions.create({
       model: process.env.FREE_REPORT_AI_MODEL || GROQ_MODEL,
       messages: [{ role: 'user', content: understandingPrompt(input) }],

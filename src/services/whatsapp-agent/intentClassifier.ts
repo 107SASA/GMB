@@ -1,4 +1,4 @@
-import { Groq } from 'groq-sdk';
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import { getBusinessNow } from './dateTimeUtils';
 import { GROQ_MODEL } from '@/lib/aiModel';
 
@@ -37,7 +37,7 @@ export async function classifyAppointmentIntent(
   timezone: string,
   conversationContext?: string
 ): Promise<AppointmentIntent> {
-  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+  const groq = createAiClient();
   const now = getBusinessNow(timezone);
   const todayStr = `${now.year}-${String(now.month).padStart(2, '0')}-${String(now.day).padStart(2, '0')}`;
   const weekdayFull = new Date(Date.UTC(now.year, now.month - 1, now.day)).toLocaleDateString('en-US', {
@@ -87,7 +87,7 @@ export async function classifyConfirmation(message: string): Promise<Confirmatio
   const quick = quickConfirmationCheck(message);
   if (quick) return { decision: quick };
 
-  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+  const groq = createAiClient();
   try {
     const resp = await groq.chat.completions.create({
       messages: [

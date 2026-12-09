@@ -1,3 +1,4 @@
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import Business from '@/models/Business';
@@ -32,8 +33,7 @@ export async function POST(req: Request) {
     const business = await Business.findById(ctx.businessId).select('name category').lean() as any;
     const businessName = business?.name || 'our business';
 
-    const { Groq } = await import('groq-sdk');
-    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+    const groq = createAiClient();
 
     const prompt = `Write a short WhatsApp message (2-3 sentences max) for ${businessName}${business?.category ? ` (${business.category})` : ''}. It is ${instruction}. Tone: ${tone}.
 

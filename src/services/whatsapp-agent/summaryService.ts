@@ -1,4 +1,4 @@
-import { Groq } from 'groq-sdk';
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import WhatsAppConversationSummary from '@/models/WhatsAppConversationSummary';
 import { ChatHistoryEntry, formatHistoryForPrompt } from './chatHistoryService';
 import { GROQ_MODEL } from '@/lib/aiModel';
@@ -15,7 +15,7 @@ async function generateStructuredSummary(
   previous: StructuredSummary | null,
   fallbackName?: string
 ): Promise<StructuredSummary> {
-  const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+  const groq = createAiClient();
   const prompt = `Summarize this WhatsApp conversation between a business and a customer into structured fields for the business owner's CRM.
 ${previous ? `Previous summary (merge/update, don't just repeat): ${JSON.stringify(previous)}\n` : ''}
 Conversation:

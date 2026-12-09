@@ -1,4 +1,4 @@
-import Groq from 'groq-sdk';
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import mongoose from 'mongoose';
 import dbConnect from '@/lib/mongodb';
 import { GROQ_MODEL } from '@/lib/aiModel';
@@ -7,7 +7,7 @@ import { applyExtraction } from '@/services/leadIntelligence/extract';
 import { setLeadOwnership } from '@/services/leadOwnership/setLeadOwnership';
 import { logLeadEvent } from '@/services/leadEvents';
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+const groq = createAiClient();
 
 export const DEMO_OUTCOMES = [
   'HIGH_INTEREST',

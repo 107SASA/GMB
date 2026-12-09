@@ -1,4 +1,4 @@
-import Groq from 'groq-sdk';
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import dbConnect from '@/lib/mongodb';
 import { GROQ_MODEL } from '@/lib/aiModel';
 import ReportAgentConfig from '@/models/ReportAgentConfig';
@@ -12,7 +12,7 @@ import { AGENT_SCOPE_GUARDRAIL } from '@/lib/agentGuardrails';
 import { leadMessageFacts, leadMessageScores } from '@/services/audit/reportMath';
 import { DEFAULT_REPORT_SUMMARY, LEGACY_REPORT_SUMMARY } from '@/lib/reportAgentDefaults';
 
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+const groq = createAiClient();
 
 export function firstName(name?: string): string {
   const n = (name || '').trim().split(/\s+/)[0];

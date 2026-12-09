@@ -1,10 +1,8 @@
-import Groq from "groq-sdk";
+import { createAiClient, type AiClient } from '@/lib/aiClient';
 import { ILead } from "@/models/Lead";
 import { GROQ_MODEL } from "@/lib/aiModel";
 
-const groq = new Groq({
-  apiKey: process.env.GROQ_API_KEY,
-});
+const groq = createAiClient();
 
 type Message = {
   role: 'user' | 'assistant' | 'system';

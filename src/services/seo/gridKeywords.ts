@@ -60,8 +60,15 @@ export function namesTheTrade(keyword: string, tradeWords: string[]): boolean {
 }
 
 const stemLite = (w: string) => w.replace(/(ies)$/, 'y').replace(/(es|s)$/, '');
-/** Words every trade shares — they never prove a phrase is about this business's trade. */
-const GENERIC = new Set(['company', 'service', 'shop', 'store', 'centre', 'center', 'near', 'best', 'top', 'private', 'limited', 'pvt', 'ltd', 'and', 'the', 'for', 'agency', 'business', 'provider', 'solution'].map(stemLite));
+/**
+ * Words every trade shares — they never prove a phrase is about this
+ * business's trade. "Consultant" is one: a "Financial consultant" shares it
+ * with education, HR, visa and tax consultants, so "consultant kolkata" /
+ * "abroad education consultants" were tracked and posted for a financial
+ * planner (Hey wealthy, Dec 2026). The qualifier ("financial") must match.
+ */
+const GENERIC = new Set(['company', 'service', 'shop', 'store', 'centre', 'center', 'near', 'best', 'top', 'private', 'limited', 'pvt', 'ltd', 'and', 'the', 'for', 'agency', 'business', 'provider', 'solution',
+  'consultant', 'consultancy', 'consulting', 'specialist', 'expert', 'professional', 'firm', 'office'].map(stemLite));
 
 export function pickGridKeywords(input: {
   /** Last month's grid keywords, primary first. */

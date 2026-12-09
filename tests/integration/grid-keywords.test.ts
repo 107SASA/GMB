@@ -94,3 +94,18 @@ test('BNI chapter: what people search on Google ("bni", "bni kolkata") is tracke
     searchTerms: [{ keyword: "michelle's foods", impressions: 300 }, { keyword: 'bakery near me', impressions: 40 }], volumes: new Map() });
   assert.deepEqual(kws(own).map((k) => k.toLowerCase()), ['bakery near me']);
 });
+
+test('financial consultant: bare "consultant" searches (education / HR / visa consultants) are not its trade', () => {
+  const trade = ['Financial Consultant', 'Financial planner', 'Mutual fund and SIF Investment solutions & financial planning'];
+  assert.equal(namesTheTrade('consultant kolkata', trade), false);
+  assert.equal(namesTheTrade('abroad education consultants', trade), false);
+  assert.equal(namesTheTrade('financial consultant kolkata', trade), true);
+  assert.equal(namesTheTrade('mutual fund advisor near me', trade), true);
+  const p = pickGridKeywords({
+    previous: ['consultant kolkata', 'consultant near me'], core: ['financial planning near me', 'mutual funds kolkata'],
+    owner: ['consultant kolkata', 'Consultant near me', 'Chetla', 'financial planning kalighat'],
+    category: 'Financial planner', city: 'Kolkata', tradeWords: trade,
+    volumes: vols({ 'consultant kolkata': 720, 'consultant near me': 140, 'chetla': 12100, 'financial planning near me': 30, 'financial planner kolkata': 70, 'financial planner near me': 90 }),
+  });
+  assert.deepEqual(kws(p), ['Financial planner near me', 'Financial planner Kolkata', 'financial planning near me']);
+});

@@ -22,16 +22,22 @@ export default async function SelectWorkspacePage() {
 
   await dbConnect();
   const user = (await User.findById(session.userId)
-    .select('role activeBusinessId subscriptionPlan fullName')
+    .select('role activeBusinessId subscriptionPlan fullName staffOwnerId')
     .lean()) as any;
   if (!user) redirect('/login');
+  // A business staff login picks among the OWNER's workspaces, on the owner's plan.
+  const ownerId = user.role === 'BUSINESS_STAFF' ? user.staffOwnerId : session.userId;
+  if (!ownerId) redirect('/login');
+  const ownerPlan = user.role === 'BUSINESS_STAFF'
+    ? ((await User.findById(ownerId).select('subscriptionPlan').lean()) as any)?.subscriptionPlan
+    : user.subscriptionPlan;
   if (user.role === 'SUPER_ADMIN') redirect('/admin');
   if (user.role === 'TEAM_MEMBER') redirect('/studio');
   if (user.role === 'GROWTH_PARTNER') redirect('/partner');
 
   // Same ownership rule as the pick (POST /api/business/all), so every card
   // listed here can actually be opened.
-  const businesses = (await Business.find({ userId: session.userId, isDeleted: { $ne: true } })
+  const businesses = (await Business.find({ userId: ownerId, isDeleted: { $ne: true } })
     .select(`_id name address city category ${PAID_FIELDS}`)
     .sort({ createdAt: 1 })
     .lean()) as any[];
@@ -42,7 +48,7 @@ export default async function SelectWorkspacePage() {
       id: String(b._id),
       name: b.name || 'Unnamed business',
       subtitle: [b.category, b.city || b.address].filter(Boolean).join(' · '),
-      planActive: isBusinessPaid(b, user.subscriptionPlan),
+      planActive: isBusinessPaid(b, ownerPlan),
       lastUsed: String(b._id) === lastUsedId,
     }))
     // Last used first, then paid ones, then the rest (oldest first).

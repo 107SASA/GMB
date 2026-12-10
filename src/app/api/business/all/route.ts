@@ -58,7 +58,9 @@ export async function GET(req: Request) {
       success: true,
       businesses: withPlan,
       activeBusinessId,
-      lastUsedBusinessId: (authResult.user as any).activeBusinessId?.toString() ?? null,
+      lastUsedBusinessId: authResult.staff
+        ? ((await User.findById(authResult.actorUserId).select('activeBusinessId').lean()) as any)?.activeBusinessId?.toString() ?? null
+        : (authResult.user as any).activeBusinessId?.toString() ?? null,
     }, { status: 200 });
 
   } catch (error: any) {
@@ -96,8 +98,9 @@ export async function POST(req: Request) {
     // logout deletes the cookie, and the next login (web or app) reopens
     // User.activeBusinessId (see lib/loginWorkspace.ts). A super admin
     // switching into a customer's workspace is not "their" last-used one.
+    // (A staff login saves it on their own account, not the owner's.)
     if (!isSuperAdmin) {
-      await User.updateOne({ _id: authResult.userId }, { $set: { activeBusinessId: business._id } });
+      await User.updateOne({ _id: authResult.actorUserId }, { $set: { activeBusinessId: business._id } });
     }
 
     const cookieStore = await cookies();

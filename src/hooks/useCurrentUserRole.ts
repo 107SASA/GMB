@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-type Role = 'SUPER_ADMIN' | 'CLIENT';
+type Role = 'SUPER_ADMIN' | 'CLIENT' | 'BUSINESS_STAFF';
 
 /**
  * Fetches the current session's role from the existing /api/auth/me endpoint.
@@ -34,5 +34,12 @@ export function useCurrentUserRole() {
     };
   }, []);
 
-  return { role, isSuperAdmin: role === 'SUPER_ADMIN', loading };
+  return {
+    role,
+    isSuperAdmin: role === 'SUPER_ADMIN',
+    // The business owner themselves (not their staff, not a super admin).
+    isOwner: role === 'CLIENT',
+    isStaff: role === 'BUSINESS_STAFF',
+    loading,
+  };
 }

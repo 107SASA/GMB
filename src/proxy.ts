@@ -9,6 +9,12 @@ import { publicUrl } from '@/lib/publicUrl';
 import { CHOOSE_WORKSPACE_COOKIE, CHOOSE_WORKSPACE_PATH } from '@/lib/loginWorkspace';
 import { VIEW_AS_COOKIE, decodeViewAs } from '@/lib/adminViewAs';
 import AdminActionLog from '@/models/AdminActionLog';
+import {
+  BUSINESS_STAFF_ROLE,
+  isOwnerOnlyForStaff,
+  isOwnerOnlyPageForStaff,
+  isPushTokenPath,
+} from '@/lib/businessStaff';
 
 /**
  * Per-workspace subscription gate.
@@ -117,6 +123,31 @@ async function logAdminViewAsAction(request: NextRequest): Promise<void> {
   }
 }
 
+/**
+ * Business staff (src/lib/businessStaff.ts) may not use owner-only APIs.
+ * Only owner-only paths pay for the token check, so normal traffic is
+ * untouched. The role is signed into the session token and a staff login's
+ * role never changes, so no DB read is needed. Web uses the cookie, the apps
+ * the bearer token.
+ */
+async function staffApiBlock(request: NextRequest): Promise<NextResponse | null> {
+  const { pathname } = request.nextUrl;
+  const pushToken = isPushTokenPath(pathname);
+  if (!pushToken && !isOwnerOnlyForStaff(pathname, request.method)) return null;
+  const auth = request.headers.get('authorization');
+  const token = auth?.startsWith('Bearer ') ? auth.slice('Bearer '.length).trim() : request.cookies.get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  const session = await verifySessionToken(token).catch(() => null);
+  if (session?.role !== BUSINESS_STAFF_ROLE) return null;
+  // A staff phone must never get the owner's push notifications — accept and
+  // drop, so the app does not show an error.
+  if (pushToken) return NextResponse.json({ success: true, skipped: 'staff' });
+  return NextResponse.json(
+    { success: false, error: 'Only the business owner can do this.', code: 'OWNER_ONLY' },
+    { status: 403 }
+  );
+}
+
 export default async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -124,6 +155,8 @@ export default async function proxy(request: NextRequest) {
     if (request.method === 'OPTIONS') {
       return applyDevCors(request, new NextResponse(null, { status: 204 }));
     }
+    const blocked = await staffApiBlock(request);
+    if (blocked) return applyDevCors(request, blocked);
     if (request.cookies.has(VIEW_AS_COOKIE)) await logAdminViewAsAction(request);
     return applyDevCors(request, NextResponse.next());
   }
@@ -155,8 +188,8 @@ export default async function proxy(request: NextRequest) {
 
     const [user, business] = await Promise.all([
       User.findById(session.userId)
-        .select('role subscriptionPlan sessionEpoch')
-        .lean<{ role?: string; subscriptionPlan?: string; sessionEpoch?: number }>(),
+        .select('role subscriptionPlan sessionEpoch staffOwnerId')
+        .lean<{ role?: string; subscriptionPlan?: string; sessionEpoch?: number; staffOwnerId?: unknown }>(),
       businessId
         ? Business.findById(businessId)
             .select('subscriptionStatus freeAuditUsed intakeCompleted createdAt trialEndsAt trialCancelledAt paymentGraceEndsAt paymentAccessHold')
@@ -192,6 +225,18 @@ export default async function proxy(request: NextRequest) {
     // A Growth Partner has no customer workspace — send them to their own area.
     if (user.role === 'GROWTH_PARTNER') {
       return NextResponse.redirect(publicUrl('/partner', request));
+    }
+
+    // Business staff work in the owner's workspaces: owner-only pages are
+    // closed, and the legacy unlock below reads the OWNER's plan.
+    if (user.role === BUSINESS_STAFF_ROLE) {
+      if (isOwnerOnlyPageForStaff(pathname)) {
+        return NextResponse.redirect(publicUrl('/dashboard', request));
+      }
+      const owner = user.staffOwnerId
+        ? await User.findById(user.staffOwnerId).select('subscriptionPlan').lean<{ subscriptionPlan?: string }>()
+        : null;
+      user.subscriptionPlan = owner?.subscriptionPlan;
     }
 
     // Signed in with 2+ workspaces and hasn't picked one yet — ask first

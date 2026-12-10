@@ -607,6 +607,13 @@ async function processPlatformInbound({ phone, profileName, body }: PlatformInbo
       console.log('[platform-inbound] reply from a review-request recipient — no automatic message');
       return;
     }
+    // A business owner's staff login (Settings → Team, lib/businessStaff.ts) —
+    // e.g. replying to their login code. Not a prospect: never send them
+    // anything automatically.
+    if (await User.exists({ phone: normalizePhoneE164(phone) || phone, ...areaFilter('business-staff') })) {
+      console.log('[platform-inbound] message from a business staff login — no automatic message');
+      return;
+    }
   }
 
   // Verified customers, paying / trial customers found by this phone (even

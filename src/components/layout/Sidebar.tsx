@@ -55,7 +55,7 @@ const sidebarLinks = [
   // (/dashboard/success-stories) still exists — reachable from that popup.
   { name: "WhatsApp AI Agent", icon: "chat", href: "/dashboard/whatsapp", superAdminOnly: true },
   { name: "Settings", icon: "settings", href: "/dashboard/settings" },
-  { name: "Billing", icon: "bar_chart", href: "/dashboard/billing" },
+  { name: "Billing", icon: "bar_chart", href: "/dashboard/billing", ownerOnly: true },
   { name: "Profile", icon: "person", href: "/dashboard/profile" },
 ];
 
@@ -120,7 +120,7 @@ export function Sidebar() {
   const router = useRouter();
   const { businesses, activeBusiness, switchBusiness, refreshBusinesses, loading } = useBusiness();
   const { isOpen, close, toggle } = useMobileNav();
-  const { isSuperAdmin } = useCurrentUserRole();
+  const { isSuperAdmin, isStaff } = useCurrentUserRole();
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const handleDeleteWorkspace = async (e: React.MouseEvent, businessId: string, name: string) => {
@@ -145,8 +145,11 @@ export function Sidebar() {
     }
   };
 
+  // Business staff (Settings → Team) never see billing.
   const visibleLinks = sidebarLinks.filter(
-    (link) => !(link as { superAdminOnly?: boolean }).superAdminOnly || isSuperAdmin
+    (link) =>
+      (!(link as { superAdminOnly?: boolean }).superAdminOnly || isSuperAdmin) &&
+      !((link as { ownerOnly?: boolean }).ownerOnly && isStaff)
   );
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -336,7 +339,7 @@ export function Sidebar() {
           {/* "Support / Settings" used to duplicate the "Settings" nav item
               above (both pointed at /dashboard/settings) — removed rather
               than kept as a second link to the same page. */}
-          <UpgradeCta isSuperAdmin={isSuperAdmin} />
+          {!isStaff && <UpgradeCta isSuperAdmin={isSuperAdmin} />}
           <button
             onClick={handleLogout}
             className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-error hover:bg-error-container transition-all"
@@ -392,7 +395,7 @@ export function Sidebar() {
         </div>
 
         <div className="mt-auto p-6 space-y-2">
-          <UpgradeCta isSuperAdmin={isSuperAdmin} mobile onClick={close} />
+          {!isStaff && <UpgradeCta isSuperAdmin={isSuperAdmin} mobile onClick={close} />}
           <button
             onClick={() => {
               close();

@@ -22,17 +22,25 @@ export async function GET() {
     'planType billingStatus trialStatus trialSource modules paymentGraceEndsAt restrictedModules accessHold'
   ).lean();
 
+  // A business staff login (lib/businessStaff.ts) shows the staff member's
+  // own name and number; workspaces and plan below are the owner's.
+  const staff = auth.staff;
+  const staffSaved = staff
+    ? ((await User.findById(staff.id).select('activeBusinessId').lean()) as any)
+    : null;
+
   return NextResponse.json({
     success: true,
     user: {
-      id: (user._id as any).toString(),
-      name: (user as any).fullName,
-      email: (user as any).email,
+      id: staff ? staff.id : (user._id as any).toString(),
+      name: staff ? staff.fullName : (user as any).fullName,
+      email: staff ? null : (user as any).email,
       // The login identity (phone + WhatsApp OTP) — shown instead of a placeholder email.
-      phone: (user as any).phone ?? null,
-      role: (user as any).role,
+      phone: staff ? staff.phone : (user as any).phone ?? null,
+      role: staff ? 'BUSINESS_STAFF' : (user as any).role,
+      isStaff: !!staff,
       organizationId: (user as any).organizationId?.toString() ?? null,
-      activeBusinessId: (user as any).activeBusinessId?.toString() ?? null,
+      activeBusinessId: (staff ? staffSaved?.activeBusinessId : (user as any).activeBusinessId)?.toString() ?? null,
       businessIds: ((user as any).businessIds ?? []).map((id: any) => id.toString()),
       freemiumAuditGate: (user as any).freemiumAuditGate
         ? {

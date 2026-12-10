@@ -52,6 +52,9 @@ async function handlePOST(req: Request) {
       const dedupeKey = phoneDedupeKey(normalized);
       if (dedupeKey) user = await User.findOne({ phone: { $regex: `${dedupeKey}$` }, ...areaFilter('customer') });
     }
+    // Not a customer — maybe a business owner's staff login (Settings → Team).
+    // Customers win when a number has both (adding staff refuses that anyway).
+    if (!user) user = await User.findOne({ phone: normalized, ...areaFilter('business-staff') });
 
     if (!user) {
       // Deliberately specific — unlike email login, a wrong phone number on

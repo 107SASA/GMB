@@ -17,7 +17,7 @@ import {
 } from '@/components/billing/DurationPicker';
 import { PhoneNumberInput } from '@/components/shared/PhoneNumberInput';
 import { usablePersonName } from '@/lib/personName';
-import { TrialTerms, TrialPhoneVerification, type TrialOfferPreview } from '@/components/billing/TrialCheckoutPanel';
+import { CreditTerms, TrialTerms, TrialPhoneVerification, type CreditPreview, type TrialOfferPreview } from '@/components/billing/TrialCheckoutPanel';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -108,6 +108,17 @@ function CheckoutForm() {
     return () => { cancelled = true; };
   }, []);
 
+  // Free-month credit preview (server-decided; reserves nothing). null = none.
+  const [credit, setCredit] = useState<CreditPreview | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/billing/credit-preview')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => { if (!cancelled) setCredit(json?.credit ?? null); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
   const busy = checkout.phase === 'starting' || checkout.phase === 'confirming' || savingProfile;
   const trialForCycle =
     !!trialOffer && trialOffer.cycle === cycle && (trialOffer.eligible || trialOffer.needsPhoneVerification);
@@ -116,6 +127,8 @@ function CheckoutForm() {
   const price = selected?.priceInr ?? plan?.priceInr;
   const cycleLabel = selected?.label ?? plan?.billingCycle ?? 'month';
   const savings = computeSavings(plan?.durations, selected);
+  // Credit without the trial (the trial terms already include it).
+  const creditForCycle = !trialForCycle && !!credit;
   const features = plan?.features?.length ? plan.features : (plan?.modules ?? []).map((m) => MODULE_LABELS[m] ?? m);
 
   const handleSubscribe = async (options?: { skipTrial?: boolean }) => {
@@ -318,6 +331,7 @@ function CheckoutForm() {
             </div>
 
             {trialForCycle && <TrialTerms offer={trialOffer!} />}
+            {creditForCycle && price != null && <CreditTerms credit={credit!} priceInr={price} cycleLabel={cycleLabel} />}
             {trialForCycle && !showPhoneStep && trialOffer!.preview?.standardPriceInr != null &&
               trialOffer!.preview.standardPriceInr !== trialOffer!.preview.firstChargeInr && (
                 <button
@@ -326,7 +340,9 @@ function CheckoutForm() {
                   disabled={!plan?.available || busy || profileLoading}
                   className="mt-3 w-full text-center text-sm font-semibold text-primary hover:underline disabled:opacity-60"
                 >
-                  Or skip the trial and pay ₹{trialOffer!.preview.standardPriceInr.toLocaleString('en-IN')} / year now
+                  {credit
+                    ? `Or skip the trial: ₹${trialOffer!.preview.standardPriceInr.toLocaleString('en-IN')} / year after your free credit`
+                    : `Or skip the trial and pay ₹${trialOffer!.preview.standardPriceInr.toLocaleString('en-IN')} / year now`}
                 </button>
               )}
             {showPhoneStep && (
@@ -360,7 +376,9 @@ function CheckoutForm() {
                 ? 'Activating…'
                 : trialForCycle
                   ? `Start ${trialOffer!.months}-month free trial`
-                  : `Subscribe now @ ₹${(price ?? 0).toLocaleString('en-IN')} / ${cycleLabel}`}
+                  : creditForCycle
+                    ? `Set up autopay · free until ${new Date(credit!.firstChargeAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })}`
+                    : `Subscribe now @ ₹${(price ?? 0).toLocaleString('en-IN')} / ${cycleLabel}`}
             </button>
 
             <div className="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-outline">

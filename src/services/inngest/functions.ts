@@ -854,8 +854,13 @@ export const subscriptionExpiryWorker = inngest.createFunction(
           if (b.userId) await endUserPlanUnlessOtherWorkspacePaid(b.userId.toString(), id);
           const { syncLeadTrial } = await import("@/services/billing/leadTrialSync");
           await syncLeadTrial(b.userId ? b.userId.toString() : null, id, { kind: "ended" });
-          const { sendTrialExpiredNotice } = await import("@/services/billing/billingWhatsApp");
-          await sendTrialExpiredNotice(id);
+          // Credit the owner was holding opens free months now — then no "trial ended" notice.
+          const { openFreeMonthsFromHeldCredit } = await import("@/services/referrals/freeMonths");
+          const opened = await openFreeMonthsFromHeldCredit(id);
+          if (!opened?.ok) {
+            const { sendTrialExpiredNotice } = await import("@/services/billing/billingWhatsApp");
+            await sendTrialExpiredNotice(id);
+          }
           ended++;
           continue;
         }
@@ -2787,7 +2792,7 @@ export const salesNurtureRequested = inngest.createFunction(
       const owner: any = business.userId
         ? await User.findById(business.userId).select('fullName phone subscriptionPlan').lean()
         : null;
-      if (isWorkspaceUnlocked({ subscriptionStatus: business.subscriptionStatus, userSubscriptionPlan: owner?.subscriptionPlan, businessCreatedAt: business.createdAt, trialEndsAt: business.trialEndsAt, trialCancelledAt: business.trialCancelledAt, paymentGraceEndsAt: business.paymentGraceEndsAt, paymentAccessHold: business.paymentAccessHold })) {
+      if (isWorkspaceUnlocked({ subscriptionStatus: business.subscriptionStatus, userSubscriptionPlan: owner?.subscriptionPlan, businessCreatedAt: business.createdAt, trialEndsAt: business.trialEndsAt, trialCancelledAt: business.trialCancelledAt, paymentGraceEndsAt: business.paymentGraceEndsAt, paymentAccessHold: business.paymentAccessHold, creditAccessUntil: business.creditAccessUntil })) {
         return { skip: 'already subscribed' as const };
       }
       const phone = owner?.phone || business.phone;

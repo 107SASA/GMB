@@ -12,6 +12,8 @@ import { TRIAL_CHARGE_PROCESSING_MS, ALWAYS_FREE_MODULE, PAID_MODULE_KEYS } from
  *    plus the first-charge processing window unless the trial was cancelled;
  *  - a payment failure (past_due) still inside the grace period frozen at
  *    Day 0. The status stays past_due — grace is access, not payment.
+ *  - a free month from credits (Business.creditAccessUntil, see
+ *    lib/referralCredits.ts) until that date — never past a payment hold.
  * Never to: 'trialing' (the never-paid default), past_due after its grace,
  * canceled, an expired/cancelled trial past its end, or a user-level
  * 'Trialing' record without trialSource 'offer' (the old 14-day default).
@@ -24,6 +26,15 @@ export interface WorkspacePlanFacts {
   paymentGraceEndsAt?: Date | string | null;
   paymentRestrictedModules?: string[] | null;
   paymentAccessHold?: boolean | null;
+  /** Free month(s) started from credits: full access until this instant. */
+  creditAccessUntil?: Date | string | null;
+}
+
+/** A free month from credits is running (and the workspace is not held). */
+export function creditAccessActive(ws: WorkspacePlanFacts | null | undefined, now: Date = new Date()): boolean {
+  if (!ws?.creditAccessUntil || ws.paymentAccessHold === true) return false;
+  const end = new Date(ws.creditAccessUntil).getTime();
+  return !Number.isNaN(end) && now.getTime() < end;
 }
 
 /** When an authorized trial's access ends (null = no valid trial). */
@@ -42,6 +53,7 @@ function inGrace(graceEndsAt: Date | string | null | undefined, now: Date): bool
 
 export function workspaceHasPlanAccess(ws: WorkspacePlanFacts | null | undefined, now: Date = new Date()): boolean {
   if (!ws) return false;
+  if (creditAccessActive(ws, now)) return true;
   if (ws.subscriptionStatus === 'active') return ws.paymentAccessHold !== true;
   if (ws.subscriptionStatus === 'past_due') return inGrace(ws.paymentGraceEndsAt, now);
   const end = trialAccessEndsAt(ws);
@@ -60,6 +72,7 @@ export function workspaceAccessState(
   now: Date = new Date()
 ): { mode: WorkspaceAccessMode; restrictedModules: string[] | null; graceEndsAt: Date | null } {
   if (!ws) return { mode: 'none', restrictedModules: null, graceEndsAt: null };
+  if (creditAccessActive(ws, now)) return { mode: 'full', restrictedModules: null, graceEndsAt: null };
   if (ws.subscriptionStatus === 'active') {
     return ws.paymentAccessHold === true
       ? { mode: 'held', restrictedModules: [...PAID_MODULE_KEYS], graceEndsAt: null }
@@ -82,7 +95,7 @@ function restrictedListOrAll(list: unknown): string[] {
 
 /** Business fields the workspace rules need — add to any .select(). */
 export const PLAN_ACCESS_FIELDS =
-  'subscriptionStatus trialEndsAt trialCancelledAt paymentGraceEndsAt paymentRestrictedModules paymentAccessHold';
+  'subscriptionStatus trialEndsAt trialCancelledAt paymentGraceEndsAt paymentRestrictedModules paymentAccessHold creditAccessUntil';
 
 /** Same rule as workspaceHasPlanAccess, as a MongoDB filter for crons. */
 export function planAccessWorkspaceFilter(now: Date = new Date()): Record<string, unknown> {
@@ -96,6 +109,7 @@ export function planAccessWorkspaceFilter(now: Date = new Date()): Record<string
       },
       { subscriptionStatus: 'trial_active', trialCancelledAt: { $exists: true }, trialEndsAt: { $gt: now } },
       { subscriptionStatus: 'past_due', paymentGraceEndsAt: { $gt: now } },
+      { creditAccessUntil: { $gt: now }, paymentAccessHold: { $ne: true } },
     ],
   };
 }
@@ -149,9 +163,12 @@ export function userCanUseModule(sub: UserSubscriptionFacts | null | undefined, 
 export function limitsPlanFor(
   userPlan: string | null | undefined,
   sub: UserSubscriptionFacts | null | undefined,
-  now: Date = new Date()
+  now: Date = new Date(),
+  /** A free month from credits is running on one of the user's workspaces. */
+  creditActive = false
 ): string {
   if (userPlan && userPlan !== 'Free') return userPlan;
+  if (creditActive) return 'Pro';
   if (isOfferTrialActive(sub, now)) return 'Pro';
   if (sub?.billingStatus === 'PastDue' && inGrace(sub.paymentGraceEndsAt, now)) return 'Pro';
   return 'Free';

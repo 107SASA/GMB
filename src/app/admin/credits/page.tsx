@@ -23,9 +23,20 @@ interface Totals {
   referralsPaid: number;
 }
 
+interface Workspace {
+  businessId: string;
+  name: string;
+  paying: boolean;
+  creditAccessUntil: string | null;
+  autopayStartsAt: string | null;
+}
+
 interface HistoryRow {
   id: string;
-  kind: 'referral' | 'admin';
+  kind: 'referral' | 'admin' | 'used';
+  businessName: string | null;
+  accessUntil: string | null;
+  startedBy: 'owner' | 'admin' | 'checkout' | 'auto' | null;
   status: 'pending' | 'earned' | 'void';
   months: number;
   referredName: string | null;
@@ -56,6 +67,11 @@ export default function CreditsPage() {
   const [adjReason, setAdjReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [adjError, setAdjError] = useState('');
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [wsId, setWsId] = useState('');
+  // Off by default: the customer uses credit at checkout, with autopay. On = special case.
+  const [startNow, setStartNow] = useState(false);
+  const [notice, setNotice] = useState('');
 
   const load = useCallback(async (query: string) => {
     try {
@@ -81,11 +97,16 @@ export default function CreditsPage() {
     setAdjMonths('1');
     setAdjReason('');
     setAdjError('');
+    setStartNow(true);
+    setNotice('');
     try {
       const res = await fetch(`/api/admin/credits/${c.userId}`);
       const json = await res.json();
       if (!json.success) throw new Error(json.error);
       setHistory(json.history);
+      setWorkspaces(json.workspaces ?? []);
+      // Default: the first workspace without a paid plan (where credit can be used).
+      setWsId((json.workspaces ?? []).find((w: Workspace) => !w.paying)?.businessId ?? json.workspaces?.[0]?.businessId ?? '');
       setOpen((prev) => (prev ? { ...prev, balanceMonths: json.balanceMonths } : prev));
     } catch (e: any) {
       setAdjError(friendlyClientMessage(e));
@@ -103,12 +124,18 @@ export default function CreditsPage() {
       const res = await fetch('/api/admin/credits', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: open.userId, months: sign * n, reason: adjReason.trim() }),
+        body: JSON.stringify({
+          userId: open.userId,
+          months: sign * n,
+          reason: adjReason.trim(),
+          ...(sign > 0 && startNow && wsId ? { startNow: true, businessId: wsId } : {}),
+        }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error);
       setAdjReason('');
       await Promise.all([openCustomer(open), load(q.trim())]);
+      setNotice(json.started ? `Started — free until ${fmt(json.started.accessUntil)}.` : json.note || 'Saved.');
     } catch (e: any) {
       setAdjError(friendlyClientMessage(e));
     } finally {
@@ -221,6 +248,36 @@ export default function CreditsPage() {
               <p className="text-3xl font-bold text-on-surface">{months(open.balanceMonths)}</p>
             </div>
 
+            {workspaces.length > 0 && (
+              <div className="mb-5">
+                <p className="mb-2 text-sm font-bold text-on-surface">Workspaces</p>
+                <ul className="space-y-1.5">
+                  {workspaces.map((w) => (
+                    <li key={w.businessId} className="flex items-center justify-between gap-2 text-sm">
+                      <span className="truncate text-on-surface">{w.name}</span>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                          w.paying || w.autopayStartsAt
+                            ? 'bg-secondary-container/40 text-on-secondary-container'
+                            : w.creditAccessUntil
+                              ? 'bg-primary-fixed text-primary'
+                              : 'bg-surface text-on-surface-variant'
+                        }`}
+                      >
+                        {w.autopayStartsAt
+                          ? `Autopay set · free until ${fmt(w.autopayStartsAt)}`
+                          : w.paying
+                            ? 'Paying — credit held'
+                            : w.creditAccessUntil
+                              ? `Free until ${fmt(w.creditAccessUntil)} (no autopay)`
+                              : 'Free account'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <div className="mb-6 space-y-3 rounded-2xl border border-outline-variant p-4">
               <p className="text-sm font-bold text-on-surface">Add or remove credit</p>
               <div className="flex gap-2">
@@ -241,7 +298,29 @@ export default function CreditsPage() {
                 placeholder="Reason (shown to the customer)"
                 className="w-full rounded-xl border border-outline-variant px-3 py-2 text-sm"
               />
+              {workspaces.length > 0 && (
+                <div className="space-y-2 rounded-xl bg-surface p-3">
+                  <label className="flex items-start gap-2 text-sm text-on-surface">
+                    <input type="checkbox" checked={startNow} onChange={(e) => setStartNow(e.target.checked)} className="mt-1" />
+                    <span>
+                      <strong>Special case: unlock now without autopay</strong> — use these months right away on this
+                      workspace. Leave it off normally: the customer uses credit when they subscribe (autopay set up,
+                      first charge after the free months). A paying workspace always keeps the credit.
+                    </span>
+                  </label>
+                  {startNow && workspaces.length > 1 && (
+                    <select value={wsId} onChange={(e) => setWsId(e.target.value)} className="w-full rounded-lg border border-outline-variant px-3 py-2 text-sm">
+                      {workspaces.map((w) => (
+                        <option key={w.businessId} value={w.businessId}>
+                          {w.name}{w.paying ? ' (paying)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
               {adjError && <p className="text-sm text-error">{adjError}</p>}
+              {notice && !adjError && <p className="text-sm text-primary">{notice}</p>}
               <div className="flex gap-2">
                 <button
                   onClick={() => adjust(1)}
@@ -268,10 +347,26 @@ export default function CreditsPage() {
                 <li key={r.id} className="flex items-start justify-between gap-3 py-3">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-on-surface">
-                      {r.kind === 'admin' ? `Manual · ${r.adminEmail || 'admin'}` : r.referredName || 'Referral'}
+                      {r.kind === 'used'
+                        ? `Used · ${r.businessName || 'workspace'}`
+                        : r.kind === 'admin'
+                          ? `Manual · ${r.adminEmail || 'admin'}`
+                          : r.referredName || 'Referral'}
                     </p>
                     <p className="text-xs text-on-surface-variant">
-                      {r.kind === 'admin'
+                      {r.kind === 'used'
+                        ? r.status === 'pending'
+                          ? `${fmt(r.createdAt)} · held by a checkout waiting for autopay`
+                          : `${fmt(r.createdAt)} · free until ${fmt(r.accessUntil)} · ${
+                              r.startedBy === 'admin'
+                                ? `started by ${r.adminEmail || 'admin'} (no autopay)`
+                                : r.startedBy === 'checkout'
+                                  ? 'at checkout, autopay set up'
+                                  : r.startedBy === 'auto'
+                                    ? 'opened automatically when the paid plan ended'
+                                    : 'started by customer (no autopay)'
+                            }`
+                        : r.kind === 'admin'
                         ? `${fmt(r.createdAt)} · ${r.reason || ''}`
                         : r.status === 'earned'
                           ? `Joined ${fmt(r.joinedAt)} · paid ${fmt(r.earnedAt)}`
@@ -279,7 +374,7 @@ export default function CreditsPage() {
                     </p>
                   </div>
                   <span className="shrink-0 text-sm font-bold">
-                    {r.status === 'pending' ? 'Pending' : r.status === 'void' ? 'Void' : `${r.months > 0 ? '+' : ''}${r.months}`}
+                    {r.status === 'pending' && r.kind !== 'used' ? 'Pending' : r.status === 'void' ? 'Void' : `${r.months > 0 ? '+' : ''}${r.months}`}
                   </span>
                 </li>
               ))}

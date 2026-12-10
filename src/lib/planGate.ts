@@ -56,7 +56,7 @@ export async function requireWorkspacePlan(
         trialEndsAt: b.trialEndsAt,
         trialCancelledAt: b.trialCancelledAt,
         paymentGraceEndsAt: b.paymentGraceEndsAt,
-        paymentAccessHold: b.paymentAccessHold,
+        paymentAccessHold: b.paymentAccessHold, creditAccessUntil: b.creditAccessUntil,
       })
     ) {
       return { ok: true };

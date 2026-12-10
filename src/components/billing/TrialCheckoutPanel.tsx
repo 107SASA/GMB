@@ -11,7 +11,7 @@ export interface TrialOfferPreview {
   reason: string | null;
   needsPhoneVerification: boolean;
   /** standardPriceInr: the yearly price when paying now without the trial. */
-  preview: { trialEndsAt: string; firstChargeAt: string; firstChargeInr: number; standardPriceInr?: number } | null;
+  preview: { trialEndsAt: string; firstChargeAt: string; firstChargeInr: number; standardPriceInr?: number; creditMonths?: number; carriesRunningFreeMonth?: boolean } | null;
 }
 
 function formatDate(iso: string) {
@@ -28,7 +28,13 @@ export function TrialTerms({ offer }: { offer: TrialOfferPreview }) {
         {offer.months}-month free trial
       </div>
       <ul className="space-y-1.5 text-on-surface-variant">
-        <li>Free until <strong className="text-on-surface">{formatDate(offer.preview.trialEndsAt)}</strong>.</li>
+        <li>
+          Free until <strong className="text-on-surface">{formatDate(offer.preview.trialEndsAt)}</strong>
+          {offer.preview.creditMonths
+            ? ` — includes ${offer.preview.creditMonths} free ${offer.preview.creditMonths === 1 ? 'month' : 'months'} from your credit`
+            : ''}
+          .
+        </li>
         <li>
           Then <strong className="text-on-surface">₹{offer.preview.firstChargeInr.toLocaleString('en-IN')} / year</strong>, charged automatically on{' '}
           {formatDate(offer.preview.firstChargeAt)} and every year after, until you cancel.
@@ -41,6 +47,42 @@ export function TrialTerms({ offer }: { offer: TrialOfferPreview }) {
           </li>
         )}
         <li>Cancel any time before the trial ends from Billing and you won&apos;t be charged; you keep access until the trial end date.</li>
+      </ul>
+    </div>
+  );
+}
+
+export interface CreditPreview {
+  balanceMonths: number;
+  creditMonths: number;
+  /** A free month already running ends here — the plan starts after it. */
+  runningUntil: string | null;
+  firstChargeAt: string;
+}
+
+/** Free-month credit at checkout (no yearly trial): autopay now, first charge after the free months. Dates from the server. */
+export function CreditTerms({ credit, priceInr, cycleLabel }: { credit: CreditPreview; priceInr: number; cycleLabel: string }) {
+  const months = credit.creditMonths;
+  return (
+    <div className="mt-4 rounded-xl border border-primary bg-primary-fixed p-4 text-sm text-on-surface">
+      <div className="mb-2 flex items-center gap-2 font-bold">
+        <MaterialIcon name="redeem" size={18} className="text-primary" />
+        {months > 0 ? `${months} free ${months === 1 ? 'month' : 'months'} from your credit` : 'Your free month carries on'}
+      </div>
+      <ul className="space-y-1.5 text-on-surface-variant">
+        <li>
+          Nothing is charged today. Free until <strong className="text-on-surface">{formatDate(credit.firstChargeAt)}</strong>
+          {credit.runningUntil && months > 0 ? ` (after the free month you already have, ending ${formatDate(credit.runningUntil)})` : ''}.
+        </li>
+        <li>
+          Then <strong className="text-on-surface">₹{priceInr.toLocaleString('en-IN')} / {cycleLabel}</strong>, charged automatically on{' '}
+          {formatDate(credit.firstChargeAt)}, until you cancel.
+        </li>
+        <li>You set up autopay now. Your bank may show a small verification charge, which is refunded automatically.</li>
+        {credit.balanceMonths > months && (
+          <li>The rest of your credit ({credit.balanceMonths - months} {credit.balanceMonths - months === 1 ? 'month' : 'months'}) stays saved.</li>
+        )}
+        <li>Cancel any time before {formatDate(credit.firstChargeAt)} from Billing and you won&apos;t be charged; you keep access until then.</li>
       </ul>
     </div>
   );

@@ -15,7 +15,7 @@ import { isWorkspaceUnlocked } from '@/lib/workspaceAccess';
  * deleted: held work resumes on payment (resumeHeldWork).
  */
 
-const BUSINESS_FIELDS = 'userId createdAt subscriptionStatus trialEndsAt trialCancelledAt paymentGraceEndsAt paymentAccessHold';
+const BUSINESS_FIELDS = 'userId createdAt subscriptionStatus trialEndsAt trialCancelledAt paymentGraceEndsAt paymentAccessHold creditAccessUntil';
 
 /** Business ids (as strings) among `ids` whose paid automation may run. */
 export async function businessesWithPlanAccess(ids: Array<string | { toString(): string }>, now = new Date()): Promise<Set<string>> {
@@ -36,7 +36,7 @@ export async function businessesWithPlanAccess(ids: Array<string | { toString():
       trialEndsAt: b.trialEndsAt,
       trialCancelledAt: b.trialCancelledAt,
       paymentGraceEndsAt: b.paymentGraceEndsAt,
-      paymentAccessHold: b.paymentAccessHold,
+      paymentAccessHold: b.paymentAccessHold, creditAccessUntil: b.creditAccessUntil,
       now,
     })) {
       out.add(String(b._id));

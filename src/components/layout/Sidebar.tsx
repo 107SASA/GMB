@@ -79,7 +79,8 @@ function UpgradeCta({ isSuperAdmin, mobile, onClick }: { isSuperAdmin: boolean; 
       .then((r) => r.json())
       .then((json) => {
         const ws = json?.workspace;
-        setActive(!ws || !!ws.isActive);
+        // A free month from credits is not a plan — keep offering the upgrade.
+        setActive(!ws || (!!ws.isActive && !ws.freeMonthEndsAt));
         setTrialEnds(ws?.isActive && ws.subscriptionStatus === 'trial_active' ? (ws.trial?.endsAt ?? '') : null);
       })
       .catch(() => setActive(false));

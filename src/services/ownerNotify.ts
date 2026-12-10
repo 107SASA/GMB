@@ -139,13 +139,14 @@ interface ResolvedOwner {
   trialCancelledAt?: Date;
   paymentGraceEndsAt?: Date;
   paymentAccessHold?: boolean;
+  creditAccessUntil?: Date;
   googleConnected?: boolean;
   googleLocationId?: string;
 }
 
 async function resolveOwner(businessId: string): Promise<ResolvedOwner | null> {
   const business = await Business.findById(businessId)
-    .select('name userId phone subscriptionStatus trialEndsAt trialCancelledAt paymentGraceEndsAt paymentAccessHold googleConnected googleLocationId')
+    .select('name userId phone subscriptionStatus trialEndsAt trialCancelledAt paymentGraceEndsAt paymentAccessHold creditAccessUntil googleConnected googleLocationId')
     .lean<{
       name?: string;
       userId?: { toString(): string };
@@ -155,6 +156,7 @@ async function resolveOwner(businessId: string): Promise<ResolvedOwner | null> {
       trialCancelledAt?: Date;
       paymentGraceEndsAt?: Date;
       paymentAccessHold?: boolean;
+      creditAccessUntil?: Date;
       googleConnected?: boolean;
       googleLocationId?: string;
     }>();
@@ -187,6 +189,7 @@ async function resolveOwner(businessId: string): Promise<ResolvedOwner | null> {
     trialCancelledAt: business.trialCancelledAt,
     paymentGraceEndsAt: business.paymentGraceEndsAt,
     paymentAccessHold: business.paymentAccessHold,
+    creditAccessUntil: business.creditAccessUntil,
     googleConnected: business.googleConnected,
     googleLocationId: business.googleLocationId,
   };

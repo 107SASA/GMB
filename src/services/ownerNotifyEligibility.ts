@@ -106,6 +106,7 @@ export function ownerBusinessWhatsAppAllowed(
     trialCancelledAt?: Date | string | null;
     paymentGraceEndsAt?: Date | string | null;
     paymentAccessHold?: boolean | null;
+    creditAccessUntil?: Date | string | null;
     googleConnected?: boolean | null;
     googleLocationId?: string | null;
   } | null | undefined,

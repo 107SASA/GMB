@@ -1,4 +1,4 @@
-import { workspaceHasPlanAccess } from './billing/entitlements.ts';
+import { creditAccessActive, workspaceHasPlanAccess } from './billing/entitlements.ts';
 
 // Per-workspace billing went live on this date (see src/proxy.ts's matching
 // INTAKE_ENFORCED_SINCE, rolled out the same day). Businesses created before
@@ -41,8 +41,12 @@ export function isWorkspaceUnlocked(opts: {
   paymentGraceEndsAt?: Date | string | null;
   /** Paid again but held locked until a super admin releases it. */
   paymentAccessHold?: boolean | null;
+  /** Free month(s) started from credits (lib/referralCredits.ts). */
+  creditAccessUntil?: Date | string | null;
   now?: Date;
 }): boolean {
+  // A running free month from credits opens any workspace (not a held one).
+  if (creditAccessActive(opts, opts.now ?? new Date())) return true;
   // Paid (unless held after recovery), an authorized trial, or a payment
   // failure inside its grace period — see lib/billing/entitlements.ts.
   if (['active', 'trial_active', 'past_due'].includes(opts.subscriptionStatus ?? '')) {

@@ -3,6 +3,7 @@ import Business from '@/models/Business';
 import Subscription from '@/models/Subscription';
 import BillingPlan from '@/models/BillingPlan';
 import TrialClaim from '@/models/TrialClaim';
+import CreditCheckout from '@/models/CreditCheckout';
 import BillingEvent from '@/models/BillingEvent';
 import { getRazorpay, getRazorpayMode } from '@/lib/billing/razorpay';
 import { subscriptionModeVerdict } from '@/lib/billing/razorpayMode';
@@ -33,6 +34,13 @@ import { openRecoveryEpisode, closeRecoveryEpisodes } from '@/services/billing/r
 import { stopPreSalesNurtureForWorkspace } from '@/services/sales/preSalesPolicy';
 import { notifyPaymentConfirmed, paymentNoticeKind } from '@/services/billing/billingWhatsApp';
 import { syncLeadTrial } from '@/services/billing/leadTrialSync';
+import {
+  consumeCheckoutCredit,
+  recordCheckoutCreditEnded,
+  releaseRejectedCheckoutCredit,
+  settleCheckoutCredit,
+} from '@/services/referrals/creditCheckout';
+import { openFreeMonthsFromHeldCredit } from '@/services/referrals/freeMonths';
 
 /**
  * Loads the facts for one Razorpay subscription event, asks the pure state
@@ -144,7 +152,13 @@ export async function applyRazorpayEvent(input: ApplyEventInput): Promise<{ deci
   const payment = paymentFactsFrom(paymentEntity);
 
   const business = await resolveBusiness(subEntity, paymentEntity);
-  const claimDoc = sub ? await TrialClaim.findOne({ razorpaySubscriptionId: sub.id }).lean<any>() : null;
+  // The checkout's frozen terms: the phone's trial claim, or — for a checkout
+  // that uses free-month credit without the yearly trial — its CreditCheckout
+  // (same shape and lifecycle). With both, the trial claim drives access and
+  // the credit document is only kept in step (the *CheckoutCredit calls below).
+  const trialClaimDoc = sub ? await TrialClaim.findOne({ razorpaySubscriptionId: sub.id }).lean<any>() : null;
+  const creditDoc = sub ? await CreditCheckout.findOne({ razorpaySubscriptionId: sub.id }).lean<any>() : null;
+  const claimDoc = trialClaimDoc ?? (creditDoc && !creditDoc.withTrialClaim ? creditDoc : null);
   const userId = await resolveUserId(subEntity, paymentEntity, business, claimDoc);
   const businessId = business?._id ? String(business._id) : null;
 
@@ -246,7 +260,9 @@ export async function applyRazorpayEvent(input: ApplyEventInput): Promise<{ deci
   for (const action of decision.actions) {
     switch (action.kind) {
       case 'consume_claim':
-        await consumeTrialClaim(TrialClaim, { razorpaySubscriptionId: sub!.id, now: new Date() });
+        if (trialClaimDoc) await consumeTrialClaim(TrialClaim, { razorpaySubscriptionId: sub!.id, now: new Date() });
+        // Free-month credit held by this checkout is now spent.
+        if (creditDoc) await consumeCheckoutCredit(sub!.id);
         break;
       case 'start_trial':
         await startTrialAccess(businessId!, userId, { subscriptionId: sub!.id, trialEndsAt: action.trialEndsAt, eventAt: stampAt, cancelled: action.cancelled === true, subscriptionMode });
@@ -264,6 +280,9 @@ export async function applyRazorpayEvent(input: ApplyEventInput): Promise<{ deci
         console.error(`[billing] trial rejected for ${sub?.id} (business ${businessId}): ${action.reason}`);
         if (!(await cancelRejectedTrial(sub!.id))) {
           reviewReasons.push(`rejected trial subscription ${sub?.id} could not be confirmed cancelled — it may charge at its start date`);
+        } else if (creditDoc) {
+          // Confirmed cancelled and it granted nothing: the credit comes back.
+          await releaseRejectedCheckoutCredit(sub!.id);
         }
         break;
       case 'activate_paid': {
@@ -378,11 +397,15 @@ export async function applyRazorpayEvent(input: ApplyEventInput): Promise<{ deci
           await cancelBusinessPlan(businessId);
           await closeRecoveryEpisodes(businessId, 'stopped', 'subscription_cancelled');
           if (stampAt) await Business.updateOne({ _id: businessId }, { $max: { billingLastEventAt: stampAt } });
+          // The paid plan ended without renewing: credit the owner was holding
+          // opens free months now (never throws).
+          await openFreeMonthsFromHeldCredit(businessId);
         }
         break;
       case 'settle_claim': {
         const fresh = await TrialClaim.findOne({ razorpaySubscriptionId: sub!.id }).lean<any>();
         if (fresh) await settleTrialReservation(TrialClaim, fresh, razorpaySettleDeps, new Date());
+        if (creditDoc) await settleCheckoutCredit(sub!.id);
         break;
       }
       case 'flag_duplicate_subscription':
@@ -395,6 +418,7 @@ export async function applyRazorpayEvent(input: ApplyEventInput): Promise<{ deci
           { razorpaySubscriptionId: sub!.id, subscriptionEndedAt: { $exists: false } },
           { $set: { subscriptionEndedAt: eventAt } }
         );
+        if (creditDoc) await recordCheckoutCreditEnded(sub!.id, eventAt);
         break;
       case 'failure_continues':
         // Day 0, grace and reminders stay as frozen; only the facts move on.

@@ -192,8 +192,8 @@ export default async function proxy(request: NextRequest) {
         .lean<{ role?: string; subscriptionPlan?: string; sessionEpoch?: number; staffOwnerId?: unknown }>(),
       businessId
         ? Business.findById(businessId)
-            .select('subscriptionStatus freeAuditUsed intakeCompleted createdAt trialEndsAt trialCancelledAt paymentGraceEndsAt paymentAccessHold')
-            .lean<{ subscriptionStatus?: string; freeAuditUsed?: boolean; intakeCompleted?: boolean; createdAt?: Date; trialEndsAt?: Date; trialCancelledAt?: Date; paymentGraceEndsAt?: Date; paymentAccessHold?: boolean }>()
+            .select('subscriptionStatus freeAuditUsed intakeCompleted createdAt trialEndsAt trialCancelledAt paymentGraceEndsAt paymentAccessHold creditAccessUntil')
+            .lean<{ subscriptionStatus?: string; freeAuditUsed?: boolean; intakeCompleted?: boolean; createdAt?: Date; trialEndsAt?: Date; trialCancelledAt?: Date; paymentGraceEndsAt?: Date; paymentAccessHold?: boolean; creditAccessUntil?: Date }>()
         : Promise.resolve(null),
     ]);
     if (!user) return NextResponse.next();
@@ -259,7 +259,7 @@ export default async function proxy(request: NextRequest) {
         trialEndsAt: business.trialEndsAt,
         trialCancelledAt: business.trialCancelledAt,
         paymentGraceEndsAt: business.paymentGraceEndsAt,
-        paymentAccessHold: business.paymentAccessHold,
+        paymentAccessHold: business.paymentAccessHold, creditAccessUntil: business.creditAccessUntil,
       })
     ) {
       // Shadow accounts (see src/lib/shadowAccount.ts) log back in via

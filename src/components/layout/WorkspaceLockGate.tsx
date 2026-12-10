@@ -19,7 +19,8 @@ import { DurationPicker, pickDuration, getPreferredCycle, setPreferredCycle, com
  * exposed — the gated API routes still enforce requireModule() server-side.
  *
  * Free (never blurred) pages: the free audit hook, billing/upgrade to subscribe,
- * profile, and the post-payment intake.
+ * profile, the post-payment intake, and Refer & Earn (free customers can refer
+ * and earn free-month credit too; staff are kept out by src/proxy.ts).
  */
 const FREE_PREFIXES = [
   '/dashboard/audit',
@@ -27,6 +28,7 @@ const FREE_PREFIXES = [
   '/dashboard/upgrade',
   '/dashboard/profile',
   '/dashboard/onboarding',
+  '/dashboard/refer',
 ];
 
 function isFreePage(pathname: string): boolean {

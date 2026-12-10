@@ -22,6 +22,8 @@ const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes — matches phone-login/request
 const SHADOW_EMAIL_DOMAIN = '@shadow.growwmatics.internal';
 
 export async function POST(req: Request) {
+  // Records created from here on count as "new since the referral" (typed code).
+  const requestStartedAt = new Date();
   // Track only what THIS request creates, so a failure part-way can be rolled
   // back without deleting a pre-existing account that was merely resuming.
   let createdUserId: string | null = null;
@@ -257,13 +259,11 @@ export async function POST(req: Request) {
         $addToSet: { businessIds: newBusiness._id },
       });
 
-      // Growth Partner referral link: credit this new workspace to the referring partner.
+      // Referral (Growth Partner or customer Refer & Earn): the link's cookie or
+      // a code typed into the form — credits this new workspace.
       {
-        const { attributeBusinessFromReferral } = await import('@/services/partners/referralAttribution');
-        await attributeBusinessFromReferral(newBusiness._id);
-        // Customer Refer & Earn link (GM-…): shows as "Joined" for the referrer.
-        const { attributeCustomerReferral } = await import('@/services/referrals/customerReferral');
-        await attributeCustomerReferral({ businessId: newBusiness._id });
+        const { attributeFormReferral } = await import('@/services/referrals/customerReferral');
+        await attributeFormReferral({ businessId: newBusiness._id, typedCode: body.referralCode, since: requestStartedAt });
       }
     }
 

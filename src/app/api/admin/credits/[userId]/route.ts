@@ -6,6 +6,7 @@ import User from '@/models/User';
 import ReferralCredit from '@/models/ReferralCredit';
 import { creditBalance } from '@/lib/referralCredits';
 import { creditRowView } from '@/services/referrals/customerReferral';
+import { workspaceCreditStatuses } from '@/services/referrals/freeMonths';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,11 +25,13 @@ export async function GET(_req: Request, ctx: { params: Promise<{ userId: string
       ReferralCredit.find({ userId }).sort({ createdAt: -1 }).lean<any[]>(),
     ]);
     if (!user) return NextResponse.json({ success: false, error: 'Customer not found' }, { status: 404 });
+    const workspaces = await workspaceCreditStatuses(userId);
     return NextResponse.json({
       success: true,
       customer: { userId, name: user.fullName, phone: user.phone ?? null, referralCode: user.referralCode ?? null },
       balanceMonths: creditBalance(rows),
-      history: rows.map((r) => ({ ...creditRowView(r), reason: r.reason ?? null, adminEmail: r.adminEmail ?? null })),
+      workspaces,
+      history: rows.map((r) => ({ ...creditRowView(r), reason: r.kind === 'used' ? null : r.reason ?? null, adminEmail: r.adminEmail ?? null })),
     });
   } catch (error: any) {
     console.error('[admin/credits/:id] GET failed:', error?.message);

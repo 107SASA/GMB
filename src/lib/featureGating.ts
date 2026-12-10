@@ -88,8 +88,10 @@ export async function checkUsageLimit(
     User.findById(userId).select('subscriptionPlan').lean() as any,
     Subscription.findOne({ userId }).select('billingStatus trialSource trialStatus').lean() as any,
   ]);
-  // An authorized free trial gets the paid plan's (finite) limits.
-  const planName = limitsPlanFor(user?.subscriptionPlan, subscription);
+  // An authorized free trial — or a free month from credits on this
+  // workspace — gets the paid plan's (finite) limits.
+  const { workspaceCreditActive } = await import('@/lib/billing/creditAccess');
+  const planName = limitsPlanFor(user?.subscriptionPlan, subscription, new Date(), await workspaceCreditActive(businessId));
 
   const limits = await resolveUserLimits(userId, planName);
   const month = new Date().toISOString().slice(0, 7); // YYYY-MM

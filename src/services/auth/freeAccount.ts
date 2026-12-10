@@ -44,6 +44,8 @@ export interface FreeSignupResult {
   business: any | null;
   /** Free report started (or reused) for the chosen listing. */
   auditId: string | null;
+  /** Sales CRM lead filed for a new account (for referral credit). */
+  leadId?: string | null;
 }
 
 async function businessDataFor(b: FreeSignupBusiness): Promise<ShadowBusinessData> {
@@ -123,5 +125,5 @@ export async function registerFreeAccount(input: FreeSignupInput): Promise<FreeS
     }
   }
 
-  return { outcome: existing.user ? 'claimed' : 'created', user, business, auditId };
+  return { outcome: existing.user ? 'claimed' : 'created', user, business, auditId, leadId };
 }

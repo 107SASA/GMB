@@ -47,6 +47,13 @@ export async function requireModule(
     return requireWorkspacePlan(userId, businessId, module);
   }
 
+  // A free month from credits on THIS workspace opens every paid module,
+  // even though the account itself never paid (lib/referralCredits.ts).
+  if (businessId) {
+    const { workspaceCreditActive } = await import('@/lib/billing/creditAccess');
+    if (await workspaceCreditActive(businessId)) return requireWorkspacePlan(userId, businessId, module);
+  }
+
   return {
     ok: false,
     response: NextResponse.json({ error: 'MODULE_LOCKED', module }, { status: 403 }),

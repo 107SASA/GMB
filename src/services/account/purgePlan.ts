@@ -100,6 +100,7 @@ export const PURGE_TARGETS: PurgeTarget[] = [
   { model: 'UsageTracking', by: { userId: 'userId' }, category: 'c', what: 'usage counters' },
   { model: 'SubscriptionUsage', by: { businessId: 'businessId' }, category: 'c', what: 'plan usage counters' },
   { model: 'BillingRecoveryEpisode', by: { businessId: 'businessId' }, category: 'c', what: 'payment-recovery reminder schedule and send results' },
+  { model: 'ReferralCredit', by: { userId: 'userId' }, category: 'c', what: 'Refer & Earn free-month credit ledger (referred business names, months earned / used)' },
 ];
 
 /** Collections the purge does not delete from — each with the reason. */
@@ -129,6 +130,7 @@ export const NOT_PURGED: Record<string, string> = {
   InvoiceCounter: 'platform configuration (last invoice serial per financial year)',
   BillingEvent: 'billing audit trail (Razorpay ids, amounts, state decisions — no personal fields), kept with the billing record',
   BillingPolicy: 'platform configuration',
+  CreditCheckout: 'billing record: free-month credit held / spent by one Razorpay checkout (ids, months, frozen amount — no personal fields), kept with the billing record like BillingEvent',
   TrialClaim: 'one-free-trial-per-phone record — phone stored only as a one-way hash; deleting it would let a recreated account take a second trial',
   BillingPlan: 'platform configuration',
   Plan: 'platform configuration',

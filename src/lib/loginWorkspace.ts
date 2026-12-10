@@ -12,7 +12,7 @@ export const CHOOSE_WORKSPACE_COOKIE = 'chooseWorkspace';
 export const CHOOSE_WORKSPACE_PATH = '/select-workspace';
 
 /** Business fields isBusinessPaid() reads — select these when listing. */
-export const PAID_FIELDS = 'subscriptionStatus createdAt trialEndsAt trialCancelledAt paymentGraceEndsAt paymentAccessHold';
+export const PAID_FIELDS = 'subscriptionStatus createdAt trialEndsAt trialCancelledAt paymentGraceEndsAt paymentAccessHold creditAccessUntil';
 
 /** Paid, in trial, or in payment grace — the Pro/Free badge on the pickers. */
 export function isBusinessPaid(business: Record<string, any>, userSubscriptionPlan?: string | null): boolean {
@@ -23,7 +23,7 @@ export function isBusinessPaid(business: Record<string, any>, userSubscriptionPl
     trialEndsAt: business.trialEndsAt,
     trialCancelledAt: business.trialCancelledAt,
     paymentGraceEndsAt: business.paymentGraceEndsAt,
-    paymentAccessHold: business.paymentAccessHold,
+    paymentAccessHold: business.paymentAccessHold, creditAccessUntil: business.creditAccessUntil,
   });
 }
 

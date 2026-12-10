@@ -59,14 +59,31 @@ export async function recordReferralClick(codeRaw: unknown, existingCookie: stri
   }
 }
 
-/** The referral the current request carries (cookie), resolved to an active partner. */
-export async function currentReferral(): Promise<{ partnerId: mongoose.Types.ObjectId; clickedAt: Date } | null> {
+/**
+ * A referral code typed into a form (free report, demo, sign-up). `since` is
+ * when that request started: only records it creates count as new business.
+ */
+export interface TypedReferral {
+  code: unknown;
+  since: Date;
+}
+
+/**
+ * The referral the current request carries, resolved to an active partner:
+ * the cookie from a partner link first (first click wins), else a partner
+ * code typed into the form.
+ */
+export async function currentReferral(typed?: TypedReferral): Promise<{ partnerId: mongoose.Types.ObjectId; clickedAt: Date } | null> {
   try {
     const store = await cookies();
     const ref = parseRef(store.get(REF_COOKIE)?.value);
-    if (!ref) return null;
-    const partner = await findActivePartnerByCode(ref.code);
-    return partner ? { partnerId: partner._id, clickedAt: ref.clickedAt } : null;
+    const fromCookie = ref ? await findActivePartnerByCode(ref.code) : null;
+    if (fromCookie && ref) return { partnerId: fromCookie._id, clickedAt: ref.clickedAt };
+    if (typed) {
+      const partner = await findActivePartnerByCode(typed.code);
+      if (partner) return { partnerId: partner._id, clickedAt: typed.since };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -77,10 +94,10 @@ export async function currentReferral(): Promise<{ partnerId: mongoose.Types.Obj
  * partner yet and was created after the click. Keeps our normal funnel
  * (partnerSource 'referral'), so the AI keeps helping this lead.
  */
-export async function attributeLeadFromReferral(leadId: unknown): Promise<boolean> {
+export async function attributeLeadFromReferral(leadId: unknown, typed?: TypedReferral): Promise<boolean> {
   try {
     if (!leadId || !mongoose.Types.ObjectId.isValid(String(leadId))) return false;
-    const ref = await currentReferral();
+    const ref = await currentReferral(typed);
     if (!ref) return false;
     const lead: any = await Lead.findById(leadId).select('partnerId createdAt phone tenantId').lean();
     if (!lead || lead.tenantId !== 'gmbboost-internal' || lead.partnerId) return false;
@@ -99,10 +116,10 @@ export async function attributeLeadFromReferral(leadId: unknown): Promise<boolea
 }
 
 /** Credits a workspace created after the click (sign-up / free report) to the referring partner. */
-export async function attributeBusinessFromReferral(businessId: unknown): Promise<boolean> {
+export async function attributeBusinessFromReferral(businessId: unknown, typed?: TypedReferral): Promise<boolean> {
   try {
     if (!businessId || !mongoose.Types.ObjectId.isValid(String(businessId))) return false;
-    const ref = await currentReferral();
+    const ref = await currentReferral(typed);
     if (!ref) return false;
     const business: any = await Business.findById(businessId).select('partnerId createdAt').lean();
     if (!business || business.partnerId) return false;

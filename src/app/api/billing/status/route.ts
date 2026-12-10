@@ -6,7 +6,7 @@ import Subscription from '@/models/Subscription';
 import Business from '@/models/Business';
 import { requireClient } from '@/lib/auth';
 import { isWorkspaceUnlocked } from '@/lib/workspaceAccess';
-import { workspaceAccessState } from '@/lib/billing/entitlements';
+import { creditAccessActive, workspaceAccessState } from '@/lib/billing/entitlements';
 import { reconcileWorkspaceSubscription } from '@/lib/billing/razorpayReconcile';
 
 export const dynamic = 'force-dynamic';
@@ -22,7 +22,7 @@ export const dynamic = 'force-dynamic';
 const WORKSPACE_FIELDS =
   'name subscriptionStatus freeAuditUsed subscriptionCurrentPeriodEnd subscriptionCancelAtPeriodEnd createdAt razorpaySubscriptionId ' +
   'trialStartedAt trialEndsAt trialCancelledAt paymentFailedAt paymentFailureKind paymentGraceEndsAt ' +
-  'paymentRestrictedModules paymentAccessHold';
+  'paymentRestrictedModules paymentAccessHold creditAccessUntil';
 
 async function getWorkspaceStatus(user: any, userId: string) {
   const userSubscriptionPlan = user?.subscriptionPlan;
@@ -50,7 +50,7 @@ async function getWorkspaceStatus(user: any, userId: string) {
     trialEndsAt: business.trialEndsAt,
     trialCancelledAt: business.trialCancelledAt,
     paymentGraceEndsAt: business.paymentGraceEndsAt,
-    paymentAccessHold: business.paymentAccessHold,
+    paymentAccessHold: business.paymentAccessHold, creditAccessUntil: business.creditAccessUntil,
   });
 
   // Every read of "is this workspace unlocked" doubles as a chance to
@@ -73,7 +73,7 @@ async function getWorkspaceStatus(user: any, userId: string) {
         trialEndsAt: business.trialEndsAt,
         trialCancelledAt: business.trialCancelledAt,
         paymentGraceEndsAt: business.paymentGraceEndsAt,
-        paymentAccessHold: business.paymentAccessHold,
+        paymentAccessHold: business.paymentAccessHold, creditAccessUntil: business.creditAccessUntil,
       });
     }
   }
@@ -107,6 +107,12 @@ async function getWorkspaceStatus(user: any, userId: string) {
         }
       : null,
     paymentFailedAt: business.paymentFailedAt ?? null,
+    // A free month from credits (Refer & Earn / admin) on a workspace with no
+    // paid plan: everything is open until this date, then it locks again.
+    freeMonthEndsAt:
+      creditAccessActive(business) && !['active', 'past_due', 'trial_active'].includes(business.subscriptionStatus ?? '')
+        ? business.creditAccessUntil
+        : null,
     // Payment-failure policy in effect for this workspace (frozen at Day 0):
     // mode full | grace | restricted | held | none, the grace end, and — when
     // restricted — which paid modules are locked (the dashboard blurs only those).

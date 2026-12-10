@@ -3,6 +3,8 @@ import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import Subscription from '@/models/Subscription';
 import { requireClient } from '@/lib/auth';
+import { headers } from 'next/headers';
+import { PAID_MODULE_KEYS } from '@/lib/billing/billingPolicy';
 
 const SAFE_FIELDS = 'fullName email phone role organizationId activeBusinessId businessIds freemiumAuditGate productTourCompletedAt';
 
@@ -27,6 +29,19 @@ export async function GET() {
   const staff = auth.staff;
   const staffSaved = staff
     ? ((await User.findById(staff.id).select('activeBusinessId').lean()) as any)
+    : null;
+
+  // A free month from credits on the workspace in use (app: x-business-id;
+  // else the last-used one): report every paid module as open, so the apps —
+  // which mirror requireModule from this object — unlock it too.
+  const workspaceId =
+    (await headers()).get('x-business-id') ||
+    (staff ? staffSaved?.activeBusinessId : (user as any).activeBusinessId)?.toString() ||
+    null;
+  const { workspaceCreditActive } = await import('@/lib/billing/creditAccess');
+  const creditActive = workspaceId ? await workspaceCreditActive(workspaceId) : false;
+  const effectiveModules = creditActive
+    ? Object.fromEntries(PAID_MODULE_KEYS.map((k) => [k, { ...((subscription as any)?.modules?.[k] ?? {}), enabled: true }]))
     : null;
 
   return NextResponse.json({
@@ -61,8 +76,10 @@ export async function GET() {
             // mobile app mirrors requireModule with these (lib/billing/entitlements.ts).
             paymentGraceEndsAt: (subscription as any).paymentGraceEndsAt ?? null,
             restrictedModules: (subscription as any).restrictedModules ?? null,
-            accessHold: (subscription as any).accessHold === true,
-            modules: (subscription as any).modules,
+            accessHold: creditActive ? false : (subscription as any).accessHold === true,
+            modules: effectiveModules ? { ...((subscription as any).modules ?? {}), ...effectiveModules } : (subscription as any).modules,
+            // Free month(s) from credits running on this workspace.
+            creditAccessActive: creditActive,
           }
         : null,
     },

@@ -240,6 +240,13 @@ export interface IBusiness extends Document {
   paymentRestoreOnRecovery?: boolean;
   /** Paid again, but held locked for a super-admin release (policy: restoreAccessOnRecovery false). */
   paymentAccessHold?: boolean;
+  /**
+   * Free month(s) started from Refer & Earn / admin credits
+   * (src/lib/referralCredits.ts): the workspace has the full plan until this
+   * instant, like a paid one (lib/billing/entitlements.ts creditAccessActive).
+   * Nothing is charged and nothing renews; it simply runs out.
+   */
+  creditAccessUntil?: Date;
   /** Original subscriptions replaced by a recovery checkout — their failure/cancel events are ignored. */
   supersededSubscriptionIds?: string[];
   /** One recovery at a time (lib/billing/paymentRecovery.ts). */
@@ -557,6 +564,7 @@ const BusinessSchema: Schema = new Schema(
     paymentRestrictedModules: { type: [String], default: undefined },
     paymentRestoreOnRecovery: { type: Boolean },
     paymentAccessHold: { type: Boolean },
+    creditAccessUntil: { type: Date },
     supersededSubscriptionIds: { type: [String], default: undefined },
     recoveryLock: { token: { type: String }, until: { type: Date } },
     recoveryCheckout: {

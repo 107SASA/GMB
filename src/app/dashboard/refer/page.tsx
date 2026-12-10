@@ -1,18 +1,31 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, Copy, Gift, Share2 } from 'lucide-react';
+import Link from 'next/link';
+import { Check, Copy, Gift, Share2, Sparkles } from 'lucide-react';
 
 interface HistoryRow {
   id: string;
-  kind: 'referral' | 'admin';
+  kind: 'referral' | 'admin' | 'used';
   status: 'pending' | 'earned' | 'void';
   months: number;
   referredName: string | null;
   joinedAt: string | null;
   earnedAt: string | null;
   reason: string | null;
+  businessName: string | null;
+  accessUntil: string | null;
+  startedBy: 'owner' | 'admin' | 'checkout' | 'auto' | null;
+  waitingForAutopay?: boolean;
   createdAt: string;
+}
+
+interface Workspace {
+  businessId: string;
+  name: string;
+  paying: boolean;
+  creditAccessUntil: string | null;
+  autopayStartsAt: string | null;
 }
 
 interface Summary {
@@ -22,6 +35,7 @@ interface Summary {
   joined: number;
   paid: number;
   history: HistoryRow[];
+  workspace: Workspace | null;
 }
 
 const fmt = (iso: string | null) =>
@@ -40,8 +54,7 @@ export default function ReferPage() {
   const [copied, setCopied] = useState<'link' | 'code' | null>(null);
   const [origin, setOrigin] = useState('');
 
-  useEffect(() => {
-    setOrigin(window.location.origin);
+  const load = () =>
     fetch('/api/referral')
       .then((r) => r.json())
       .then((j) => {
@@ -49,6 +62,10 @@ export default function ReferPage() {
         setData(j);
       })
       .catch((e) => setError(e?.message || 'Could not load Refer & Earn. Please try again.'));
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+    load();
   }, []);
 
   const link = data ? `${origin}${data.linkPath}?to=/free-report` : '';
@@ -100,6 +117,36 @@ export default function ReferPage() {
             </div>
           </div>
 
+          {data.workspace && (
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex gap-3">
+                <Sparkles className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-bold text-on-surface">{data.workspace.name}</p>
+                  <p className="text-sm text-on-surface-variant">
+                    {data.workspace.autopayStartsAt
+                      ? `Free until ${fmt(data.workspace.autopayStartsAt)}, then your plan starts with the autopay you set up.${data.balanceMonths > 0 ? ' Your credit stays saved.' : ''}`
+                      : data.workspace.creditAccessUntil
+                        ? `Free month active — everything is unlocked until ${fmt(data.workspace.creditAccessUntil)}.${data.balanceMonths > 0 ? ' Subscribe and your credit is added after it.' : ''}`
+                        : data.workspace.paying
+                          ? 'You are on a paid plan. Your credit is saved — if your plan ends without renewing, it opens free months automatically.'
+                          : data.balanceMonths > 0
+                            ? 'Use your credit when you subscribe: set up autopay now, nothing is charged until your free months end.'
+                            : 'Earn credit by referring businesses, then use it for free months when you subscribe.'}
+                  </p>
+                </div>
+              </div>
+              {!data.workspace.paying && (data.balanceMonths > 0 || data.workspace.creditAccessUntil) && (
+                <Link
+                  href="/checkout?return=/dashboard/refer"
+                  className="shrink-0 px-5 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold text-sm text-center"
+                >
+                  {data.balanceMonths > 0 ? `Use my ${monthsLabel(data.balanceMonths)} free` : 'Subscribe'}
+                </Link>
+              )}
+            </div>
+          )}
+
           <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 space-y-4">
             <h2 className="text-base font-bold text-on-surface">Your referral link</h2>
             <div className="flex flex-col sm:flex-row gap-2">
@@ -145,10 +192,26 @@ export default function ReferPage() {
                   <li key={r.id} className="flex items-center justify-between gap-3 py-3">
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-on-surface truncate">
-                        {r.kind === 'admin' ? (r.months > 0 ? 'Added by Growwmatics team' : 'Adjusted by Growwmatics team') : r.referredName}
+                        {r.kind === 'used'
+                          ? `Used for ${r.businessName || 'your workspace'}`
+                          : r.kind === 'admin'
+                            ? (r.months > 0 ? 'Added by Growwmatics team' : 'Adjusted by Growwmatics team')
+                            : r.referredName}
                       </p>
                       <p className="text-xs text-on-surface-variant">
-                        {r.kind === 'admin'
+                        {r.kind === 'used'
+                          ? r.waitingForAutopay
+                            ? `${fmt(r.createdAt)} · held while you finish setting up autopay`
+                            : `${fmt(r.createdAt)} · free until ${fmt(r.accessUntil)}${
+                                r.startedBy === 'admin'
+                                  ? ' · started by Growwmatics team'
+                                  : r.startedBy === 'checkout'
+                                    ? ' · then your plan starts'
+                                    : r.startedBy === 'auto'
+                                      ? ' · opened when your plan ended'
+                                      : ''
+                              }`
+                          : r.kind === 'admin'
                           ? [fmt(r.createdAt), r.reason].filter(Boolean).join(' · ')
                           : r.status === 'earned'
                             ? `Subscribed · ${fmt(r.earnedAt)}`
@@ -157,14 +220,14 @@ export default function ReferPage() {
                     </div>
                     <span
                       className={`shrink-0 text-sm font-bold px-3 py-1 rounded-full ${
-                        r.status === 'pending'
+                        r.status === 'pending' && !r.waitingForAutopay
                           ? 'bg-surface text-on-surface-variant'
                           : r.months > 0
                             ? 'bg-secondary-container/40 text-on-secondary-container'
                             : 'bg-error-container text-on-error-container'
                       }`}
                     >
-                      {r.status === 'pending' ? 'Pending' : `${r.months > 0 ? '+' : ''}${monthsLabel(r.months)}`}
+                      {r.status === 'pending' && !r.waitingForAutopay ? 'Pending' : `${r.months > 0 ? '+' : ''}${monthsLabel(r.months)}`}
                     </span>
                   </li>
                 ))}

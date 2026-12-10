@@ -298,6 +298,9 @@ test('super-admin CRM untouched: no admin / sales-agent / nurture / lead-engine 
     // One AI client (src/lib/aiClient.ts, Dec 2026): the sales agent builds its
     // client with createAiClient() instead of new Groq() — same calls, no CRM change.
     'src/services/sales/salesAgent.ts',
+    // Refer & Earn credits (Admin → Credits): add / remove free-month credit and
+    // the "unlock now without autopay" override. Billing credit, not the CRM.
+    'src/app/admin/credits/page.tsx', 'src/app/api/admin/credits/route.ts', 'src/app/api/admin/credits/[userId]/route.ts',
   ]);
   const isGrowthPartnerAdmin = (f: string) =>
     f.startsWith('src/app/admin/growth-partners/') ||

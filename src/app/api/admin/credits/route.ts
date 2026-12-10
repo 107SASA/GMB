@@ -16,7 +16,10 @@ export const dynamic = 'force-dynamic';
  *
  * GET           customers with any credit history, highest balance first
  * GET ?q=…      search customers by name / phone / email (to add credit to anyone)
- * POST          { userId, months (+/-), reason } — one history row + admin log
+ * POST          { userId, months (+/-), reason, startNow?, businessId? } — one
+ *               history row + admin log. startNow (adding only): if that
+ *               workspace is not paying, the months are used right away and
+ *               it opens at once; a paying workspace just keeps the credit.
  */
 
 async function balancesFor(userIds: mongoose.Types.ObjectId[]) {
@@ -25,7 +28,8 @@ async function balancesFor(userIds: mongoose.Types.ObjectId[]) {
     {
       $group: {
         _id: '$userId',
-        balance: { $sum: { $cond: [{ $eq: ['$status', 'earned'] }, '$months', 0] } },
+        // Same rule as countsTowardBalance(): earned rows + months held by a checkout waiting for autopay.
+        balance: { $sum: { $cond: [{ $or: [{ $eq: ['$status', 'earned'] }, { $and: [{ $eq: ['$kind', 'used'] }, { $eq: ['$status', 'pending'] }] }] }, '$months', 0] } },
         joined: { $sum: { $cond: [{ $eq: ['$kind', 'referral'] }, 1, 0] } },
         paid: { $sum: { $cond: [{ $and: [{ $eq: ['$kind', 'referral'] }, { $eq: ['$status', 'earned'] }] }, 1, 0] } },
         lastAt: { $max: '$updatedAt' },
@@ -139,7 +143,23 @@ export async function POST(req: Request) {
       metadata: { months, reason, creditId: String(row._id), customerName: customer.fullName },
     }).catch((err: any) => console.error('[admin/credits] action log failed:', err?.message));
 
-    return NextResponse.json({ success: true });
+    // "Start it now": open the chosen (not paying) workspace with these months.
+    let started: { accessUntil: Date } | null = null;
+    let note: string | null = null;
+    if (months > 0 && body?.startNow === true) {
+      const { startFreeMonths, workspaceCreditStatuses } = await import('@/services/referrals/freeMonths');
+      let businessId = typeof body?.businessId === 'string' ? body.businessId : '';
+      if (!businessId) businessId = (await workspaceCreditStatuses(userId)).find((w) => !w.paying)?.businessId ?? '';
+      if (!businessId) {
+        note = 'Credit added. Not started — this customer has no workspace without a paid plan.';
+      } else {
+        const r = await startFreeMonths({ userId, businessId, months, startedBy: 'admin', adminUserId: auth.userId, adminEmail: admin?.email });
+        if (r.ok) started = { accessUntil: r.accessUntil };
+        else note = `Credit added. Not started — ${r.error}`;
+      }
+    }
+
+    return NextResponse.json({ success: true, started, note });
   } catch (error: any) {
     console.error('[admin/credits] POST failed:', error?.message);
     return NextResponse.json({ success: false, error: 'Failed to update credit' }, { status: 500 });

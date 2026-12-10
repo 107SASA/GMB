@@ -6,6 +6,7 @@ import { trialPhoneHash } from '@/lib/billing/trialClaims';
 import { getActivePlan } from '@/lib/billing/planCatalog';
 import { getTrialPolicy } from '@/services/billing/trialPolicyStore';
 import { checkTrialEligibility } from '@/services/billing/trialEligibility';
+import { checkoutCreditFor } from '@/services/referrals/creditCheckout';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +43,13 @@ export async function GET() {
   }
 
   const yearly = plan.durations.find((d) => d.cycle === policy.eligibleCycle && d.enabled);
-  const trialEndsAt = addMonthsUtc(new Date(), policy.trialMonths);
+  // Free-month credit is added to the trial (a running free month goes first) —
+  // the same rule POST /api/billing/checkout applies.
+  const now = new Date();
+  const credit = await checkoutCreditFor({ userId: ctx.userId, businessId: ctx.businessId, trialMonths: policy.trialMonths, now }).catch(() => null);
+  const freeStart = credit?.runningUntil ?? now;
+  const creditMonths = credit?.creditMonths ?? 0;
+  const trialEndsAt = addMonthsUtc(addMonthsUtc(freeStart, policy.trialMonths), creditMonths);
   // The price after the trial applies only to a customer who will actually get
   // it (eligible, or eligible once their phone is verified). Anyone else — and
   // anyone who skips the trial — pays the standard price now.
@@ -60,6 +67,8 @@ export async function GET() {
         ? {
             trialEndsAt: trialEndsAt.toISOString(),
             firstChargeAt: trialEndsAt.toISOString(),
+            creditMonths,
+            carriesRunningFreeMonth: !!credit?.runningUntil,
             firstChargeInr: agreed ? agreed.priceInr : yearly.priceInr,
             // What paying now, without the trial, costs per year.
             standardPriceInr: yearly.priceInr,

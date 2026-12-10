@@ -51,6 +51,10 @@ export function DashboardHeader() {
         if (cancelled) return;
         const ws = json?.workspace;
         if (!ws) return setPlanLabel(null);
+        if (ws.freeMonthEndsAt) {
+          const ends = new Date(ws.freeMonthEndsAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+          return setPlanLabel(`Free month · ends ${ends}`);
+        }
         if (ws.subscriptionStatus === "trial_active" && ws.isActive) {
           const ends = ws.trial?.endsAt
             ? new Date(ws.trial.endsAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })

@@ -34,6 +34,8 @@ import type { FormSlotOutcome } from '@/services/demo/bookFromForm';
  * request, because step 1 (the Lead) is the record that must not be lost.
  */
 export async function POST(req: Request) {
+  // Records created from here on count as "new since the referral" (typed code).
+  const requestStartedAt = new Date();
   try {
     const ip = getClientIp(req);
     const ipRate = checkRateLimit(`book-demo-ip:${ip}`, 5, 15 * 60 * 1000);
@@ -153,13 +155,11 @@ export async function POST(req: Request) {
       await recordCaptureSource(lead, 'Website Demo Booking', { created: createdNow, detail: { businessName: businessName || undefined } });
     }
 
-    // Growth Partner referral link: credit the lead if it is new since the click.
+    // Referral (Growth Partner or customer Refer & Earn): the link's cookie or
+    // a code typed into the form — credits the lead only if it is new since then.
     {
-      const { attributeLeadFromReferral } = await import('@/services/partners/referralAttribution');
-      await attributeLeadFromReferral(lead._id);
-      // Customer Refer & Earn link (GM-…): shows as "Joined" for the referrer.
-      const { attributeCustomerReferral } = await import('@/services/referrals/customerReferral');
-      await attributeCustomerReferral({ leadId: lead._id });
+      const { attributeFormReferral } = await import('@/services/referrals/customerReferral');
+      await attributeFormReferral({ leadId: lead._id, typedCode: body.referralCode, since: requestStartedAt });
     }
 
     const outcome = await fileDemoRequest(lead, {

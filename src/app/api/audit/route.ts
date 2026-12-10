@@ -69,7 +69,7 @@ export async function POST(req: Request) {
       trialEndsAt: business.trialEndsAt,
       trialCancelledAt: business.trialCancelledAt,
       paymentGraceEndsAt: business.paymentGraceEndsAt,
-      paymentAccessHold: business.paymentAccessHold,
+      paymentAccessHold: business.paymentAccessHold, creditAccessUntil: business.creditAccessUntil,
     });
 
     // Manual audits were removed (Sep 2026) — a subscribed workspace's audits

@@ -59,6 +59,16 @@ export const companyInvoiceSweep = inngest.createFunction(
       const { sweepReferralCredits } = await import('@/services/referrals/customerReferral');
       return sweepReferralCredits(7);
     });
-    return { success: true, ...r, commissions, referralCredits };
+    // Free-month credit: abandoned checkouts give their months back; a plan
+    // that ended without renewing opens the credit its owner was holding.
+    const creditCheckouts = await step.run('credit-checkouts-sweep', async () => {
+      const { sweepCheckoutCredits } = await import('@/services/referrals/creditCheckout');
+      return sweepCheckoutCredits();
+    });
+    const heldCredit = await step.run('held-credit-sweep', async () => {
+      const { sweepHeldCreditForEndedPlans } = await import('@/services/referrals/freeMonths');
+      return sweepHeldCreditForEndedPlans(3);
+    });
+    return { success: true, ...r, commissions, referralCredits, creditCheckouts, heldCredit };
   },
 );

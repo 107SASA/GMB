@@ -81,9 +81,14 @@ test('attribution: only unassigned records created after the click; referral lea
 });
 
 test('attribution is wired into the free report, demo booking and sign-up', () => {
-  assert.match(read('src/app/api/free-report/start/route.ts'), /attributeLeadFromReferral[\s\S]{0,300}attributeBusinessFromReferral\(business\._id\)/);
-  assert.match(read('src/app/api/leads/book-demo/route.ts'), /attributeLeadFromReferral\(lead\._id\)/);
-  assert.match(read('src/app/api/onboarding/route.ts'), /attributeBusinessFromReferral\(newBusiness\._id\)/);
+  // One shared entry point (partner first, then customer Refer & Earn; link
+  // cookie or a code typed into the form).
+  assert.match(read('src/app/api/free-report/start/route.ts'), /attributeFormReferral\(\{ leadId: leadResult\?\.leadId, businessId: business\._id, typedCode: body\.referralCode/);
+  assert.match(read('src/app/api/leads/book-demo/route.ts'), /attributeFormReferral\(\{ leadId: lead\._id, typedCode: body\.referralCode/);
+  assert.match(read('src/app/api/onboarding/route.ts'), /attributeFormReferral\(\{ businessId: newBusiness\._id, typedCode: body\.referralCode/);
+  assert.match(read('src/app/api/auth/signup/route.ts'), /result\.outcome !== 'existing'[\s\S]{0,300}attributeFormReferral\(/);
+  const shared = read('src/services/referrals/customerReferral.ts');
+  assert.match(shared, /attributeLeadFromReferral\(input\.leadId, typed\)[\s\S]{0,200}attributeBusinessFromReferral\(input\.businessId, typed\)[\s\S]{0,200}attributeCustomerReferral\(/);
 });
 
 test('partners can’t edit or move referral leads (our team runs them)', () => {

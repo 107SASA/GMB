@@ -9,7 +9,7 @@ import AIUsageLog from '@/models/AIUsageLog';
 import Post from '@/models/Post';
 import Subscription from '@/models/Subscription';
 import { getPlanDefaults, type PlanLimits } from '@/lib/planDefaults';
-import { limitsPlanFor } from '@/lib/billing/entitlements';
+import { creditAccessActive, limitsPlanFor } from '@/lib/billing/entitlements';
 
 async function getPlanLimits(planName: string): Promise<PlanLimits> {
   if (planName === 'Enterprise') planName = 'Pro'; // legacy paid tier → THE paid plan
@@ -62,8 +62,9 @@ export async function GET() {
       }),
     ]);
 
-    // An authorized free trial gets the paid plan's (finite) limits.
-    const planName = limitsPlanFor(user?.subscriptionPlan, subscription);
+    // An authorized free trial — or a free month from credits on this
+    // workspace — gets the paid plan's (finite) limits.
+    const planName = limitsPlanFor(user?.subscriptionPlan, subscription, new Date(), creditAccessActive(ctx.business));
     const planLimits = await getPlanLimits(planName);
 
     // Apply per-user overrides

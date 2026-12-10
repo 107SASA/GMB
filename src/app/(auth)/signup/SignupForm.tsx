@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import { BusinessAutocomplete, type SelectedBusiness } from '@/components/shared/BusinessAutocomplete';
 import { PhoneNumberInput } from '@/components/shared/PhoneNumberInput';
+import { ReferralCodeField } from '@/components/shared/ReferralCodeField';
 
 /**
  * Website "Create free account" — same flow and API as the app
@@ -21,6 +22,7 @@ export default function SignupForm() {
   const [category, setCategory] = useState('');
   const [city, setCity] = useState('');
   const [phone, setPhone] = useState('');
+  const [referralCode, setReferralCode] = useState('');
   const [otp, setOtp] = useState('');
   const [maskedPhone, setMaskedPhone] = useState('');
   const [existing, setExisting] = useState(false);
@@ -72,6 +74,7 @@ export default function SignupForm() {
           otp,
           name: name.trim(),
           channel: 'website',
+          referralCode: referralCode || undefined,
           business: selected
             ? { googlePlaceId: selected.googlePlaceId, name: selected.name, city: selected.city, category: selected.category }
             : { name: bizName.trim(), category: category.trim() || undefined, city: city.trim() || undefined },
@@ -143,6 +146,8 @@ export default function SignupForm() {
               We&apos;ll send a one-time code on WhatsApp. By continuing you agree that we may send you your report and account updates on WhatsApp.
             </p>
           </div>
+
+          <ReferralCodeField value={referralCode} onChange={setReferralCode} inputClassName={`${inputCls} uppercase placeholder:normal-case`} />
 
           {error && (
             <div role="alert" className="p-4 bg-error-container border border-outline-variant text-on-error-container text-sm font-medium rounded-lg text-center">

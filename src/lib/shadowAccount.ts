@@ -176,7 +176,7 @@ export async function provisionShadowAccount(
           trialEndsAt: c.trialEndsAt,
           trialCancelledAt: c.trialCancelledAt,
           paymentGraceEndsAt: c.paymentGraceEndsAt,
-          paymentAccessHold: c.paymentAccessHold,
+          paymentAccessHold: c.paymentAccessHold, creditAccessUntil: c.creditAccessUntil,
         }),
       );
 
@@ -351,7 +351,7 @@ export async function findAccountForPhone(phone: string): Promise<{ user: any | 
         trialEndsAt: c.trialEndsAt,
         trialCancelledAt: c.trialCancelledAt,
         paymentGraceEndsAt: c.paymentGraceEndsAt,
-        paymentAccessHold: c.paymentAccessHold,
+        paymentAccessHold: c.paymentAccessHold, creditAccessUntil: c.creditAccessUntil,
       }),
     );
   return { user, established };

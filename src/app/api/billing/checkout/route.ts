@@ -8,7 +8,7 @@ import { requireBusinessContext } from '@/lib/tenant';
 import { getRazorpay, getRazorpayKeyId, getRazorpayMode } from '@/lib/billing/razorpay';
 import { otherModeSupportMessage, savedModeUsable, type RazorpayMode } from '@/lib/billing/razorpayMode';
 import { ensureRazorpayPlanIdForCycle, ensureRazorpayPlanIdForTrialPrice, getActivePlan, isBillingCycle, CYCLES, type BillingCycle } from '@/lib/billing/planCatalog';
-import { decideCheckoutTrial, effectiveTrialPrice, hiddenCheckoutMethods, offerAppliesToCycle } from '@/lib/billing/billingPolicy';
+import { addMonthsUtc, decideCheckoutTrial, effectiveTrialPrice, hiddenCheckoutMethods, offerAppliesToCycle } from '@/lib/billing/billingPolicy';
 import { attachSubscriptionToClaim, releaseClaimForReplacedCheckout, settleTrialReservation } from '@/lib/billing/trialClaims';
 import { getTrialPolicy } from '@/services/billing/trialPolicyStore';
 import { reserveTrialForCheckout, razorpaySettleDeps } from '@/services/billing/trialEligibility';
@@ -17,6 +17,13 @@ import { decideTrialCheckoutReuse, previousUnpaidCheckout, recordedCheckoutMode,
 import { reconcileWorkspaceSubscription } from '@/lib/billing/razorpayReconcile';
 import { toFriendlyMessage } from '@/lib/errors/friendlyMessage';
 import { checkRateLimit, getRateLimitConfig } from '@/lib/rateLimit';
+import {
+  attachCheckoutCredit,
+  checkoutCreditFor,
+  releaseReplacedCheckoutCredit,
+  releaseUnattachedCheckoutCredit,
+  reserveCheckoutCredit,
+} from '@/services/referrals/creditCheckout';
 
 /**
  * Creates a Razorpay Subscription for THE plan (there is only one), scoped to
@@ -31,6 +38,14 @@ import { checkRateLimit, getRateLimitConfig } from '@/lib/rateLimit';
  * client inputs are `cycle` and `skipTrial` (declining a trial). A trial
  * checkout gets Razorpay start_at = trial end (first charge) and expire_by =
  * the claim's 24-hour window; its terms are frozen into the claim's snapshot.
+ *
+ * Free-month credit (Refer & Earn / Super Admin): used here, never in the
+ * browser. The whole balance (within MAX_FREE_MONTHS_PER_CHECKOUT, trial
+ * months included) pushes the first charge back, as does a free month that
+ * is already running. With the yearly trial the months are added to the
+ * trial; without it the checkout is a future-start subscription of its own
+ * (models/CreditCheckout.ts) — same rules as a trial. The months are held
+ * while the checkout waits and given back if it is never authorized.
  */
 export async function POST(req: Request) {
   try {
@@ -150,6 +165,10 @@ export async function POST(req: Request) {
         // checkout, free the phone's trial reservation it was holding.
         await releaseClaimForReplacedCheckout(TrialClaim, { razorpaySubscriptionId: guard.subscriptionId, now: new Date() }).catch((err) =>
           console.error('[billing/checkout] releasing the replaced trial checkout failed:', err?.message)
+        );
+        // ...and the free-month credit it was holding comes back.
+        await releaseReplacedCheckoutCredit(guard.subscriptionId).catch((err) =>
+          console.error('[billing/checkout] releasing the replaced checkout credit failed:', err?.message)
         );
         return null;
       }
@@ -313,28 +332,46 @@ export async function POST(req: Request) {
           const blocked = await guardPreviousCheckout();
           if (blocked) return blocked;
           const reservedUntil = new Date(claim.reservedUntil);
-          const rpSubscription = await razorpay.subscriptions.create({
-            plan_id: trialPlanId,
-            customer_notify: 1,
-            total_count: CYCLES[cycle].totalCount,
-            start_at: Math.floor(decision.trialEndsAt.getTime() / 1000),
-            expire_by: Math.floor(reservedUntil.getTime() / 1000),
-            notes: {
-              userId: ctx.userId,
-              businessId: ctx.businessId,
-              planType: activePlan.planType,
-              billingCycle: cycle,
-              trial: '1',
-              trialClaimId: String(claim._id),
-              trialMonths: String(decision.trialMonths),
-              policyVersion: String(policy.version),
-              priceSource: agreed.source,
-            },
-          } as any);
+
+          // Free-month credit is added to the trial (and a running free month
+          // goes first): the first charge moves back by both.
+          const credit = await checkoutCreditFor({ userId: ctx.userId, businessId: ctx.businessId, trialMonths: decision.trialMonths, now });
+          const creditHold = credit.creditMonths > 0
+            ? await reserveCheckoutCredit({ userId: ctx.userId, businessId: ctx.businessId, creditMonths: credit.creditMonths, withTrialClaim: true, now })
+            : null;
+          const creditMonths = creditHold ? credit.creditMonths : 0;
+          // Same formula as the preview in /api/billing/trial-offer.
+          const trialEndsAt = addMonthsUtc(addMonthsUtc(credit.runningUntil ?? now, decision.trialMonths), creditMonths);
+
+          let rpSubscription: any;
+          try {
+            rpSubscription = await razorpay.subscriptions.create({
+              plan_id: trialPlanId,
+              customer_notify: 1,
+              total_count: CYCLES[cycle].totalCount,
+              start_at: Math.floor(trialEndsAt.getTime() / 1000),
+              expire_by: Math.floor(reservedUntil.getTime() / 1000),
+              notes: {
+                userId: ctx.userId,
+                businessId: ctx.businessId,
+                planType: activePlan.planType,
+                billingCycle: cycle,
+                trial: '1',
+                trialClaimId: String(claim._id),
+                trialMonths: String(decision.trialMonths),
+                ...(creditMonths > 0 && { creditMonths: String(creditMonths) }),
+                policyVersion: String(policy.version),
+                priceSource: agreed.source,
+              },
+            } as any);
+          } catch (err) {
+            if (creditHold) await releaseUnattachedCheckoutCredit(creditHold._id, 'razorpay_create_failed').catch(() => {});
+            throw err;
+          }
 
           const offer = {
             trialMonths: decision.trialMonths,
-            trialEndsAt: decision.trialEndsAt,
+            trialEndsAt,
             razorpayPlanId: trialPlanId,
             amountPaise: agreed.priceInr * 100,
             currency: 'INR' as const,
@@ -350,12 +387,26 @@ export async function POST(req: Request) {
             now,
             offer,
           });
-          if (!attached) {
+          const creditAttached = creditHold
+            ? await attachCheckoutCredit({
+                checkoutId: creditHold._id,
+                businessId: ctx.businessId,
+                razorpaySubscriptionId: rpSubscription.id,
+                offer: { ...offer, creditMonths, billingCycle: cycle },
+                now,
+              })
+            : true;
+          if (!attached || !creditAttached) {
             // Another request attached first (or the window just closed). Never
             // hand this subscription to the browser — cancel it.
             await razorpay.subscriptions.cancel(rpSubscription.id, false).catch((err: any) =>
               console.error('[billing/checkout] could not cancel unattached trial subscription', rpSubscription.id, err?.error?.description || err?.message)
             );
+            if (attached) {
+              // Never shown to the customer, so never authorized: free the phone's trial again.
+              await releaseClaimForReplacedCheckout(TrialClaim, { razorpaySubscriptionId: rpSubscription.id, now }).catch(() => {});
+            }
+            if (creditHold) await releaseUnattachedCheckoutCredit(creditHold._id, 'checkout_not_attached').catch(() => {});
             return NextResponse.json(
               { error: 'Your checkout was already started in another window. Please refresh and try again.', code: 'CHECKOUT_IN_PROGRESS' },
               { status: 409 }
@@ -365,8 +416,8 @@ export async function POST(req: Request) {
           await linkCheckout(ctx.userId, ctx.businessId, rpSubscription.id, mode);
           return NextResponse.json({
             success: true,
-            checkout: widgetParams(rpSubscription.id, trialDescription(activePlan.displayName, agreed.priceInr, decision.trialEndsAt), agreed.priceInr),
-            trial: trialTerms(offer),
+            checkout: widgetParams(rpSubscription.id, trialDescription(activePlan.displayName, agreed.priceInr, trialEndsAt), agreed.priceInr),
+            trial: { ...trialTerms(offer), creditMonths },
           });
         }
       }
@@ -377,6 +428,98 @@ export async function POST(req: Request) {
     // ── Normal paid checkout ────────────────────────────────────────────────
     const blocked = await guardPreviousCheckout();
     if (blocked) return blocked;
+
+    // ── Free-month credit (no yearly trial): autopay now, first charge after
+    // the free months. A future-start subscription with the trial rules. ───
+    const credit = await checkoutCreditFor({ userId: ctx.userId, businessId: ctx.businessId, trialMonths: 0 });
+    if (credit.creditMonths > 0 || credit.runningUntil) {
+      const now = new Date();
+      const hold = await reserveCheckoutCredit({
+        userId: ctx.userId,
+        businessId: ctx.businessId,
+        creditMonths: credit.creditMonths,
+        withTrialClaim: false,
+        now,
+      });
+      if (!hold) {
+        return NextResponse.json(
+          { error: 'Your free month credit just changed. Please try again.', code: 'CREDIT_CHANGED' },
+          { status: 409 }
+        );
+      }
+      const freeUntil = addMonthsUtc(credit.runningUntil ?? now, credit.creditMonths);
+      let rpCredit: any;
+      try {
+        rpCredit = await razorpay.subscriptions.create({
+          plan_id: duration.razorpayPlanId,
+          customer_notify: 1,
+          total_count: CYCLES[cycle].totalCount,
+          start_at: Math.floor(freeUntil.getTime() / 1000),
+          expire_by: Math.floor(new Date(hold.reservedUntil).getTime() / 1000),
+          notes: {
+            userId: ctx.userId,
+            businessId: ctx.businessId,
+            planType: activePlan.planType,
+            billingCycle: cycle,
+            // Future-start: the subscription machine's trial rules apply.
+            trial: '1',
+            creditCheckoutId: String(hold._id),
+            creditMonths: String(credit.creditMonths),
+          },
+        } as any);
+      } catch (err) {
+        await releaseUnattachedCheckoutCredit(hold._id, 'razorpay_create_failed').catch(() => {});
+        throw err;
+      }
+      const offer = {
+        trialMonths: 0,
+        creditMonths: credit.creditMonths,
+        trialEndsAt: freeUntil,
+        razorpayPlanId: duration.razorpayPlanId,
+        amountPaise: duration.priceInr * 100,
+        currency: 'INR' as const,
+        billingCycle: cycle,
+        policyVersion: policy.version,
+        decidedAt: now,
+        razorpayMode: mode,
+        priceSource: 'standard' as const,
+      };
+      const attached = await attachCheckoutCredit({
+        checkoutId: hold._id,
+        businessId: ctx.businessId,
+        razorpaySubscriptionId: rpCredit.id,
+        offer,
+        now,
+      });
+      if (!attached) {
+        await razorpay.subscriptions.cancel(rpCredit.id, false).catch((err: any) =>
+          console.error('[billing/checkout] could not cancel unattached credit subscription', rpCredit.id, err?.error?.description || err?.message)
+        );
+        await releaseUnattachedCheckoutCredit(hold._id, 'checkout_not_attached').catch(() => {});
+        return NextResponse.json(
+          { error: 'Your checkout was already started in another window. Please refresh and try again.', code: 'CHECKOUT_IN_PROGRESS' },
+          { status: 409 }
+        );
+      }
+      await linkCheckout(ctx.userId, ctx.businessId, rpCredit.id, mode);
+      return NextResponse.json({
+        success: true,
+        checkout: widgetParams(
+          rpCredit.id,
+          `${activePlan.displayName} — free until ${formatDate(freeUntil)}, then ₹${duration.priceInr} / ${CYCLES[cycle].label}`,
+          duration.priceInr
+        ),
+        trial: {
+          months: 0,
+          creditMonths: credit.creditMonths,
+          trialEndsAt: freeUntil.toISOString(),
+          firstChargeAt: freeUntil.toISOString(),
+          firstChargeInr: duration.priceInr,
+          billing: cycle,
+        },
+      });
+    }
+
     const rpSubscription = await razorpay.subscriptions.create({
       plan_id: duration.razorpayPlanId,
       customer_notify: 1,

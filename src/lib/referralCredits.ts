@@ -11,8 +11,11 @@
  * business makes its first real payment, the referrer earns 1 month of free
  * credit. Super admins can add or remove months by hand (Admin → Credits).
  *
- * How a credit becomes a free month is decided later; credits are only
- * recorded and shown for now. Every change is its own ReferralCredit row, so
+ * Using credit: a business that is not paying uses it at checkout — autopay
+ * is set up and the first charge moves back by the credit months
+ * (services/referrals/creditCheckout.ts). A paying business holds it; when
+ * its plan ends without renewing, the held credit opens free months on its
+ * own (services/referrals/freeMonths.ts). Every change is its own ReferralCredit row, so
  * the balance is always the sum of the history.
  */
 
@@ -38,11 +41,29 @@ export function generateCustomerCode(random: () => number = Math.random): string
   return `${CUSTOMER_CODE_PREFIX}${s}`;
 }
 
-/** Credit rows that count toward the balance. */
-export function countsTowardBalance(row: { status?: string }): boolean {
-  return row.status === 'earned';
+/**
+ * Credit rows that count toward the balance: earned rows, and months held by
+ * a checkout waiting for autopay (a 'used' row in 'pending' — given back if
+ * the checkout is never authorized).
+ */
+export function countsTowardBalance(row: { status?: string; kind?: string }): boolean {
+  return row.status === 'earned' || (row.kind === 'used' && row.status === 'pending');
 }
 
-export function creditBalance(rows: { status?: string; months?: number }[]): number {
+/** Mongo filter for the rows countsTowardBalance() counts. */
+export const BALANCE_ROW_FILTER = {
+  $or: [{ status: 'earned' as const }, { kind: 'used' as const, status: 'pending' as const }],
+};
+
+/** Most free months (yearly trial + credit) one checkout can put before the first charge. */
+export const MAX_FREE_MONTHS_PER_CHECKOUT = 6;
+
+/** Credit months a checkout uses: all the balance, within the cap after the trial's months. */
+export function creditMonthsForCheckout(balance: number, trialMonths: number): number {
+  const room = MAX_FREE_MONTHS_PER_CHECKOUT - Math.max(0, Math.floor(trialMonths));
+  return Math.max(0, Math.min(Math.floor(balance), room));
+}
+
+export function creditBalance(rows: { status?: string; kind?: string; months?: number }[]): number {
   return rows.reduce((sum, r) => (countsTowardBalance(r) ? sum + (Number(r.months) || 0) : sum), 0);
 }

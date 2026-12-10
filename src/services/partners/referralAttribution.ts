@@ -39,7 +39,11 @@ export async function recordReferralClick(codeRaw: unknown, existingCookie: stri
   try {
     if (!shouldSetRef(existingCookie)) return false;
     const partner = await findActivePartnerByCode(codeRaw);
-    if (!partner) return false;
+    if (!partner) {
+      // Not a partner — maybe a customer's Refer & Earn code (GM-…).
+      const { recordCustomerReferralClick } = await import('@/services/referrals/customerReferral');
+      return recordCustomerReferralClick(codeRaw, res);
+    }
     res.cookies.set(REF_COOKIE, encodeRef(partner.partnerCode, Date.now()), {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',

@@ -13,6 +13,8 @@
  *    leads a partner adds by hand, which stay AI-free.
  */
 
+import { normalizeCustomerCode } from '../referralCredits.ts';
+
 export const REF_COOKIE = 'gm_ref';
 export const REF_DAYS = 30;
 export const REF_MAX_AGE_SECONDS = REF_DAYS * 24 * 60 * 60;
@@ -33,7 +35,9 @@ export function encodeRef(code: string, clickedAtMs: number): string {
 export function parseRef(value: unknown, nowMs = Date.now()): { code: string; clickedAt: Date } | null {
   if (typeof value !== 'string') return null;
   const [rawCode, rawTs] = value.split('.');
-  const code = normalizePartnerCode(rawCode);
+  // Partner codes (GP-…) and customer Refer & Earn codes (GM-…, see
+  // lib/referralCredits.ts) share this cookie, so the first link clicked wins.
+  const code = normalizePartnerCode(rawCode) ?? normalizeCustomerCode(rawCode);
   const ts = Number(rawTs);
   if (!code || !Number.isFinite(ts) || ts <= 0) return null;
   if (ts > nowMs + 60_000) return null; // from the future — tampered

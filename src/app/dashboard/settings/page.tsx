@@ -13,16 +13,20 @@ import {
   CheckCircle2,
   AlertCircle,
   Info,
+  Users,
 } from 'lucide-react';
 import BrandColorsCard from '@/components/settings/BrandColorsCard';
+import TeamCard from '@/components/settings/TeamCard';
 
-type Tab = 'business' | 'ai-agent' | 'notifications';
+type Tab = 'business' | 'ai-agent' | 'notifications' | 'team';
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
-const TABS: { id: Tab; label: string; icon: React.ElementType; superAdminOnly?: boolean }[] = [
+const TABS: { id: Tab; label: string; icon: React.ElementType; superAdminOnly?: boolean; ownerOnly?: boolean }[] = [
   { id: 'business', label: 'Business Profile', icon: Building2 },
   { id: 'ai-agent', label: 'AI Agent', icon: Bot, superAdminOnly: true },
   { id: 'notifications', label: 'Notifications', icon: Bell },
+  // The business owner's staff logins — owners only (staff never see it).
+  { id: 'team', label: 'Team', icon: Users, ownerOnly: true },
 ];
 
 // ---------------------------------------------------------------------------
@@ -101,11 +105,11 @@ function getAIPreview(personality: string, tone: string, businessName: string): 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<Tab>('business');
   const { activeBusiness } = useBusiness();
-  const { isSuperAdmin, loading: roleLoading } = useCurrentUserRole();
+  const { isSuperAdmin, isOwner, loading: roleLoading } = useCurrentUserRole();
 
   // The "AI Agent" tab configures the WhatsApp AI Agent, which is a Super
   // Admin–exclusive feature — hide it entirely for normal users.
-  const visibleTabs = TABS.filter(tab => !tab.superAdminOnly || isSuperAdmin);
+  const visibleTabs = TABS.filter(tab => (!tab.superAdminOnly || isSuperAdmin) && (!tab.ownerOnly || isOwner));
 
   // ── Business Profile state ──────────────────────────────────────────────
   const [bpForm, setBpForm] = useState({
@@ -757,6 +761,9 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+
+      {/* ─── Team (business owner only) ───────────────────────────────── */}
+      {activeTab === 'team' && isOwner && <TeamCard />}
 
       {/* ─── Tab 3: Notifications (in-app only) ───────────────────────── */}
       {activeTab === 'notifications' && (

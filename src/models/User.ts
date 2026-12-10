@@ -39,7 +39,15 @@ export interface IUser extends Document {
   phone: string;
   passwordHash?: string;
   /** GROWTH_PARTNER: a Growth Partner login (see models/GrowthPartner.ts) — never a customer workspace. */
-  role: 'SUPER_ADMIN' | 'CLIENT' | 'GROWTH_PARTNER' | 'TEAM_MEMBER';
+  role: 'SUPER_ADMIN' | 'CLIENT' | 'GROWTH_PARTNER' | 'TEAM_MEMBER' | 'BUSINESS_STAFF';
+  /**
+   * BUSINESS_STAFF only: the business owner (a CLIENT user) who added this
+   * staff login. Staff sign in with their own phone + WhatsApp OTP and work
+   * inside the owner's workspaces as the owner — see src/lib/businessStaff.ts.
+   */
+  staffOwnerId?: mongoose.Types.ObjectId;
+  /** Business owner's Refer & Earn code, e.g. GM-7K2QXA (src/lib/referralCredits.ts). Set on first use. */
+  referralCode?: string;
   /**
    * TEAM_MEMBER only: which Content Studio areas (/studio) this person may use.
    * 'blog' = write/edit blog posts, 'cms' = edit website page SEO and FAQs.
@@ -205,9 +213,11 @@ const UserSchema: Schema = new Schema(
 
     role: {
       type: String,
-      enum: ['SUPER_ADMIN', 'CLIENT', 'GROWTH_PARTNER', 'TEAM_MEMBER'],
+      enum: ['SUPER_ADMIN', 'CLIENT', 'GROWTH_PARTNER', 'TEAM_MEMBER', 'BUSINESS_STAFF'],
       default: 'CLIENT',
     },
+    staffOwnerId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
+    referralCode: { type: String, index: { unique: true, sparse: true } },
     teamPermissions: { type: [String], enum: ['blog', 'cms'], default: undefined },
     companyName: { type: String },
 

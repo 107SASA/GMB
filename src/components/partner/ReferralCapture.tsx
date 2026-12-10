@@ -3,7 +3,8 @@
 import { useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 
-const CODE_RE = /^GP-[A-HJKMNP-Z2-9]{6}$/i;
+// Growth Partner (GP-…) or customer Refer & Earn (GM-…) codes.
+const CODE_RE = /^G[PM]-[A-HJKMNP-Z2-9]{6}$/i;
 
 /**
  * Picks up ?ref=GP-XXXXXX on any page and asks the server to remember the

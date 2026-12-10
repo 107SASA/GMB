@@ -44,6 +44,7 @@ const adminGroups = [
       { name: 'Subscriptions', icon: 'credit_card', href: '/admin/subscriptions' },
       { name: 'Billing Controls', icon: 'admin_panel_settings', href: '/admin/billing' },
       { name: 'Revenue', icon: 'payments', href: '/admin/revenue' },
+      { name: 'Credits', icon: 'redeem', href: '/admin/credits' },
     ],
   },
   {

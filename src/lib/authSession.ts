@@ -19,7 +19,7 @@ import { createSession, signSessionToken, SESSION_MAX_AGE_SECONDS } from '@/lib/
  * sequence.
  */
 export async function finalizeLogin(
-  user: { _id: unknown; role: string; activeBusinessId?: unknown; sessionEpoch?: number },
+  user: { _id: unknown; role: string; activeBusinessId?: unknown; sessionEpoch?: number; staffOwnerId?: unknown },
   req: Request
 ): Promise<NextResponse> {
   // Growth Partners sign in only at /partner-login (POST /api/partner/auth),
@@ -39,6 +39,18 @@ export async function finalizeLogin(
       { success: false, error: 'This is a staff account. Please sign in at the admin login page.', code: 'ADMIN_ACCOUNT' },
       { status: 403 }
     );
+  }
+
+  // A business staff login whose owner is gone has nothing to open.
+  if (user.role === 'BUSINESS_STAFF') {
+    const ownerId = (user as any).staffOwnerId;
+    const owner = ownerId ? await User.findById(ownerId).select('role isDeleted').lean<{ role?: string; isDeleted?: boolean }>() : null;
+    if (!owner || owner.isDeleted || owner.role !== 'CLIENT') {
+      return NextResponse.json(
+        { success: false, error: 'Your team access has been removed. Please contact the business owner.', code: 'STAFF_ACCESS_REMOVED' },
+        { status: 403 }
+      );
+    }
   }
 
   const userId = String(user._id);

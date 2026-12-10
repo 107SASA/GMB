@@ -44,11 +44,16 @@ export function isBusinessPaid(business: Record<string, any>, userSubscriptionPl
 export async function resolveLoginWorkspace(user: {
   _id: unknown;
   activeBusinessId?: unknown;
+  /** Business staff login: the workspaces are the owner's (see lib/businessStaff.ts). */
+  staffOwnerId?: unknown;
 }): Promise<{ activeBusinessId: string | null; workspaceCount: number }> {
   const userId = String(user._id);
+  // Whose workspaces: the user's own, or — for a staff login — the owner's.
+  // The last-used pointer stays on the signed-in account either way.
+  const ownerId = user.staffOwnerId ? String(user.staffOwnerId) : userId;
   const saved = user.activeBusinessId ? String(user.activeBusinessId) : null;
 
-  const businesses = (await Business.find({ userId, isDeleted: { $ne: true } })
+  const businesses = (await Business.find({ userId: ownerId, isDeleted: { $ne: true } })
     .select(`_id ${PAID_FIELDS}`)
     .sort({ createdAt: 1 })
     .lean()) as any[];
@@ -59,7 +64,7 @@ export async function resolveLoginWorkspace(user: {
   }
   if (workspaceCount === 0) return { activeBusinessId: null, workspaceCount };
 
-  const owner = (await User.findById(userId).select('subscriptionPlan').lean()) as any;
+  const owner = (await User.findById(ownerId).select('subscriptionPlan').lean()) as any;
   const chosen = businesses.find((b) => isBusinessPaid(b, owner?.subscriptionPlan)) ?? businesses[0];
 
   await User.updateOne({ _id: userId }, { $set: { activeBusinessId: chosen._id } });

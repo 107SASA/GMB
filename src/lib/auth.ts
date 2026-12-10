@@ -4,6 +4,7 @@ import User from '@/models/User';
 import { getSession } from '@/lib/session';
 import { isSessionEpochValid } from '@/lib/sessionEpoch';
 import { headers } from 'next/headers';
+import { isBusinessStaffRole } from '@/lib/businessStaff';
 
 const LAST_SEEN_THROTTLE_MS = 10 * 60 * 1000;
 
@@ -31,8 +32,15 @@ function touchLastSeen(user: any): void {
   }
 }
 
+/**
+ * Signed-in customer. For a business staff login (src/lib/businessStaff.ts)
+ * `userId` and `user` are the OWNER's, so every route works on the owner's
+ * workspaces and plan; `actorUserId` is who is actually signed in (the staff
+ * member's own id — equal to `userId` for everyone else) and `staff` carries
+ * their name and phone.
+ */
 export async function requireClient(): Promise<
-  | { ok: true; userId: string; user: any }
+  | { ok: true; userId: string; user: any; actorUserId: string; staff: { id: string; fullName: string; phone: string } | null }
   | { ok: false; response: NextResponse }
 > {
   try {
@@ -109,8 +117,33 @@ export async function requireClient(): Promise<
       };
     }
 
+    if (isBusinessStaffRole((user as any).role)) {
+      const owner = (user as any).staffOwnerId
+        ? await User.findById((user as any).staffOwnerId).lean()
+        : null;
+      if (!owner || (owner as any).isDeleted || (owner as any).role !== 'CLIENT') {
+        return {
+          ok: false,
+          response: NextResponse.json(
+            { success: false, error: 'Your team access has been removed. Please contact the business owner.', code: 'STAFF_ACCESS_REMOVED' },
+            { status: 401 }
+          ),
+        };
+      }
+      // "Last seen" is the staff member's own — staff activity must not make
+      // the owner look active to the super admin's activity views.
+      touchLastSeen(user);
+      return {
+        ok: true,
+        userId: String((owner as any)._id),
+        user: owner,
+        actorUserId: session.userId,
+        staff: { id: session.userId, fullName: (user as any).fullName, phone: (user as any).phone },
+      };
+    }
+
     touchLastSeen(user);
-    return { ok: true, userId: session.userId, user };
+    return { ok: true, userId: session.userId, user, actorUserId: session.userId, staff: null };
   } catch (error: any) {
     return {
       ok: false,

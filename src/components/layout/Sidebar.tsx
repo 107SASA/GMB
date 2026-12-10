@@ -56,6 +56,7 @@ const sidebarLinks = [
   { name: "WhatsApp AI Agent", icon: "chat", href: "/dashboard/whatsapp", superAdminOnly: true },
   { name: "Settings", icon: "settings", href: "/dashboard/settings" },
   { name: "Billing", icon: "bar_chart", href: "/dashboard/billing", ownerOnly: true },
+  { name: "Refer & Earn", icon: "redeem", href: "/dashboard/refer", ownerOnly: true },
   { name: "Profile", icon: "person", href: "/dashboard/profile" },
 ];
 

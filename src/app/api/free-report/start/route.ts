@@ -162,6 +162,9 @@ export async function POST(req: Request) {
         leadResult?.leadId ? attributeLeadFromReferral(leadResult.leadId) : Promise.resolve(false),
         attributeBusinessFromReferral(business._id),
       ]);
+      // Customer Refer & Earn link (GM-…): shows as "Joined" for the referrer.
+      const { attributeCustomerReferral } = await import('@/services/referrals/customerReferral');
+      await attributeCustomerReferral({ leadId: leadResult?.leadId, businessId: business._id });
     }
 
     const attachAudit = async (auditId: unknown) => {

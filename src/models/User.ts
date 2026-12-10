@@ -46,6 +46,8 @@ export interface IUser extends Document {
    * inside the owner's workspaces as the owner — see src/lib/businessStaff.ts.
    */
   staffOwnerId?: mongoose.Types.ObjectId;
+  /** Business owner's Refer & Earn code, e.g. GM-7K2QXA (src/lib/referralCredits.ts). Set on first use. */
+  referralCode?: string;
   /**
    * TEAM_MEMBER only: which Content Studio areas (/studio) this person may use.
    * 'blog' = write/edit blog posts, 'cms' = edit website page SEO and FAQs.
@@ -215,6 +217,7 @@ const UserSchema: Schema = new Schema(
       default: 'CLIENT',
     },
     staffOwnerId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
+    referralCode: { type: String, index: { unique: true, sparse: true } },
     teamPermissions: { type: [String], enum: ['blog', 'cms'], default: undefined },
     companyName: { type: String },
 

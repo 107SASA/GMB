@@ -33,7 +33,13 @@ export const issueCompanyInvoice = inngest.createFunction(
       const { createCommissionForInvoice } = await import('@/services/partners/partnerCommissions');
       return createCommissionForInvoice(issued.id).catch((err: any) => ({ created: false, reason: `error: ${err?.message}` }));
     });
-    return { invoice: issued.number, email, commission };
+    // Customer Refer & Earn: the referred business's first payment earns the
+    // referrer 1 month of credit (once; later payments are no-ops).
+    const referralCredit = await step.run('referral-credit', async () => {
+      const { creditReferralForInvoice } = await import('@/services/referrals/customerReferral');
+      return creditReferralForInvoice(issued.id).catch((err: any) => ({ credited: false, reason: `error: ${err?.message}` }));
+    });
+    return { invoice: issued.number, email, commission, referralCredit };
   },
 );
 
@@ -49,6 +55,10 @@ export const companyInvoiceSweep = inngest.createFunction(
       const { sweepMissingCommissions } = await import('@/services/partners/partnerCommissions');
       return sweepMissingCommissions(7);
     });
-    return { success: true, ...r, commissions };
+    const referralCredits = await step.run('referral-credits-sweep', async () => {
+      const { sweepReferralCredits } = await import('@/services/referrals/customerReferral');
+      return sweepReferralCredits(7);
+    });
+    return { success: true, ...r, commissions, referralCredits };
   },
 );

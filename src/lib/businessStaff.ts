@@ -36,7 +36,7 @@ export function staffPlaceholderEmail(normalizedPhone: string): string {
 }
 
 /** Dashboard pages a staff login is sent away from (to /dashboard). */
-const OWNER_ONLY_PAGES = ['/dashboard/billing', '/dashboard/upgrade'];
+const OWNER_ONLY_PAGES = ['/dashboard/billing', '/dashboard/upgrade', '/dashboard/refer'];
 
 export function isOwnerOnlyPageForStaff(pathname: string): boolean {
   return OWNER_ONLY_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -57,6 +57,8 @@ export function isOwnerOnlyForStaff(pathname: string, method: string): boolean {
 
   // Managing the team itself.
   if (under(pathname, '/api/team')) return true;
+  // The owner's Refer & Earn credits.
+  if (under(pathname, '/api/referral')) return true;
 
   // Billing: staff may see plan status (the lock screen needs it), never pay,
   // cancel, start a trial or read invoices.

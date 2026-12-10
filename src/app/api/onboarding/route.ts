@@ -261,6 +261,9 @@ export async function POST(req: Request) {
       {
         const { attributeBusinessFromReferral } = await import('@/services/partners/referralAttribution');
         await attributeBusinessFromReferral(newBusiness._id);
+        // Customer Refer & Earn link (GM-…): shows as "Joined" for the referrer.
+        const { attributeCustomerReferral } = await import('@/services/referrals/customerReferral');
+        await attributeCustomerReferral({ businessId: newBusiness._id });
       }
     }
 

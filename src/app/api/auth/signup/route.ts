@@ -27,6 +27,8 @@ const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice
  * { outcome, reportStarted }.
  */
 export async function POST(req: Request) {
+  // Records created from here on count as "new since the referral" (typed code).
+  const requestStartedAt = new Date();
   try {
     if (!isQaTestingMode()) {
       const ipRate = await checkDurableRateLimit(`signup-ip:${getClientIp(req)}`, 10, 15 * 60 * 1000);
@@ -75,6 +77,18 @@ export async function POST(req: Request) {
     }
 
     const result = await registerFreeAccount({ phone, personName, business, channel });
+
+    // Referral (Growth Partner or customer Refer & Earn): the link's cookie or
+    // a code typed into the form. Only a new account — never an existing one.
+    if (result.outcome !== 'existing') {
+      const { attributeFormReferral } = await import('@/services/referrals/customerReferral');
+      await attributeFormReferral({
+        leadId: result.leadId,
+        businessId: result.business?._id,
+        typedCode: str(body.referralCode, 20),
+        since: requestStartedAt,
+      }).catch((err) => console.warn('[signup] referral attribution failed:', (err as Error)?.message));
+    }
     await consumePhoneOtp(phone, 'signup');
     await markPhoneVerified(result.user._id, 'whatsapp_otp').catch(() => {});
 

@@ -23,6 +23,8 @@ import {
  * downstream (audit engine, dashboard, billing) unmodified.
  */
 export async function POST(req: Request) {
+  // Records created from here on count as "new since the referral" (typed code).
+  const requestStartedAt = new Date();
   try {
     // Each successful call provisions a real User+Organization+Business+
     // Subscription+Lead and dispatches an audit job, so this is rate-limited
@@ -155,16 +157,11 @@ export async function POST(req: Request) {
       return null;
     });
 
-    // Growth Partner referral link: credit a lead / workspace that is new since the click.
+    // Referral (Growth Partner or customer Refer & Earn): the link's cookie or
+    // a code typed into the form — credits only a lead / workspace new since then.
     {
-      const { attributeLeadFromReferral, attributeBusinessFromReferral } = await import('@/services/partners/referralAttribution');
-      await Promise.all([
-        leadResult?.leadId ? attributeLeadFromReferral(leadResult.leadId) : Promise.resolve(false),
-        attributeBusinessFromReferral(business._id),
-      ]);
-      // Customer Refer & Earn link (GM-…): shows as "Joined" for the referrer.
-      const { attributeCustomerReferral } = await import('@/services/referrals/customerReferral');
-      await attributeCustomerReferral({ leadId: leadResult?.leadId, businessId: business._id });
+      const { attributeFormReferral } = await import('@/services/referrals/customerReferral');
+      await attributeFormReferral({ leadId: leadResult?.leadId, businessId: business._id, typedCode: body.referralCode, since: requestStartedAt });
     }
 
     const attachAudit = async (auditId: unknown) => {

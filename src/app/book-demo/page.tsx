@@ -7,6 +7,7 @@ import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import { WhatsAppIcon } from '@/components/ui/WhatsAppIcon';
 import { BusinessAutocomplete, type SelectedBusiness } from '@/components/shared/BusinessAutocomplete';
 import { PhoneNumberInput } from '@/components/shared/PhoneNumberInput';
+import { ReferralCodeField } from '@/components/shared/ReferralCodeField';
 import { bookDemoLink, bookDemoOpensWhatsApp } from '@/lib/whatsappCta';
 
 // "On this call" agenda — replaces the old plain checkmark benefit list
@@ -27,6 +28,7 @@ export default function BookDemoPage() {
   const [business, setBusiness] = useState<SelectedBusiness | null>(null);
   const [contactName, setContactName] = useState('');
   const [email, setEmail] = useState('');
+  const [referralCode, setReferralCode] = useState('');
   const [phone, setPhone] = useState('+91');
   // Demo slot picker (optional — with no slot the request goes to the team's
   // "Needs scheduling" queue and the WhatsApp agent finishes the booking).
@@ -119,6 +121,7 @@ export default function BookDemoPage() {
           origin: new URLSearchParams(window.location.search).get('origin') || 'book-demo-page',
           date: slotTime ? slotDate : undefined,
           time: slotTime || undefined,
+          referralCode: referralCode || undefined,
         }),
       });
       const json = await res.json();
@@ -269,6 +272,12 @@ export default function BookDemoPage() {
                     <label className="mkt-label block text-[#101613] mb-2">Email <span className="normal-case font-normal text-[#6b756f]">(optional — for the calendar invite)</span></label>
                     <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="you@company.com" className="w-full px-4 py-3.5 bg-surface border border-outline-variant rounded-lg focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary focus:border-transparent transition-all outline-none text-base" />
                   </div>
+
+                  <ReferralCodeField
+                    value={referralCode}
+                    onChange={setReferralCode}
+                    inputClassName="w-full px-4 py-3.5 bg-surface border border-outline-variant rounded-lg uppercase placeholder:normal-case focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary focus:border-transparent transition-all outline-none text-base"
+                  />
 
                   <div>
                     <label className="mkt-label block text-[#101613] mb-2">Pick a demo time <span className="normal-case font-normal text-[#6b756f]">(IST)</span></label>

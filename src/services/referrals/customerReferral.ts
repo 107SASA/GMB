@@ -84,13 +84,69 @@ export async function recordCustomerReferralClick(codeRaw: unknown, res: NextRes
   return true;
 }
 
-async function currentCustomerReferral() {
+/**
+ * Which customer referred this request: a code typed into the form wins (the
+ * person said so explicitly), else the cookie from a customer's link. A
+ * Growth Partner's link or code is handled first by the partner attribution
+ * and then this one skips the lead (it already has a partner).
+ */
+async function currentCustomerReferral(typed?: { code: unknown; since: Date }) {
   try {
+    if (typed && normalizeCustomerCode(typed.code)) {
+      const referrer = await findReferrerByCode(typed.code);
+      if (referrer) return { referrer, clickedAt: typed.since };
+    }
     const store = await cookies();
     const ref = parseRef(store.get(REF_COOKIE)?.value);
     if (!ref || !normalizeCustomerCode(ref.code)) return null;
     const referrer = await findReferrerByCode(ref.code);
     return referrer ? { referrer, clickedAt: ref.clickedAt } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Credits whatever a form just created to its referrer — Growth Partner
+ * first (link cookie, else a typed GP- code), then a customer (typed GM-
+ * code, else link cookie). `since` = when the request started.
+ */
+export async function attributeFormReferral(input: {
+  leadId?: unknown;
+  businessId?: unknown;
+  typedCode?: unknown;
+  since: Date;
+}): Promise<void> {
+  const typed = typeof input.typedCode === 'string' && input.typedCode.trim()
+    ? { code: input.typedCode.trim().toUpperCase(), since: input.since }
+    : undefined;
+  const { attributeLeadFromReferral, attributeBusinessFromReferral } = await import('@/services/partners/referralAttribution');
+  await Promise.all([
+    input.leadId ? attributeLeadFromReferral(input.leadId, typed) : Promise.resolve(false),
+    input.businessId ? attributeBusinessFromReferral(input.businessId, typed) : Promise.resolve(false),
+  ]);
+  await attributeCustomerReferral({ leadId: input.leadId, businessId: input.businessId, typed });
+}
+
+/** What the referral-code box shows: who a code belongs to, or null if unknown. */
+export async function describeReferralCode(codeRaw: unknown): Promise<{ code: string; label: string } | null> {
+  const code = typeof codeRaw === 'string' ? codeRaw.trim().toUpperCase() : '';
+  if (normalizeCustomerCode(code)) {
+    const referrer = await findReferrerByCode(code);
+    if (!referrer) return null;
+    const biz: any = await Business.findOne({ userId: referrer._id, isDeleted: { $ne: true } }).sort({ createdAt: 1 }).select('name').lean();
+    return { code, label: biz?.name ? `Referred by ${biz.name}` : 'Referred by a Growwmatics customer' };
+  }
+  const { findActivePartnerByCode } = await import('@/services/partners/referralAttribution');
+  const partner = await findActivePartnerByCode(code);
+  return partner ? { code: partner.partnerCode, label: 'Referred by a Growwmatics Growth Partner' } : null;
+}
+
+/** The code the visitor's referral-link cookie holds, if it is still valid. */
+export async function cookieReferralCode(): Promise<string | null> {
+  try {
+    const store = await cookies();
+    return parseRef(store.get(REF_COOKIE)?.value)?.code ?? null;
   } catch {
     return null;
   }
@@ -104,9 +160,13 @@ async function currentCustomerReferral() {
  * form created (free report: both; demo booking: lead; sign-up: business).
  * One line per person: a workspace joins the line of its lead if one exists.
  */
-export async function attributeCustomerReferral(input: { leadId?: unknown; businessId?: unknown }): Promise<boolean> {
+export async function attributeCustomerReferral(input: {
+  leadId?: unknown;
+  businessId?: unknown;
+  typed?: { code: unknown; since: Date };
+}): Promise<boolean> {
   try {
-    const ref = await currentCustomerReferral();
+    const ref = await currentCustomerReferral(input.typed);
     if (!ref) return false;
     await dbConnect();
     const referrerId = String(ref.referrer._id);
@@ -247,6 +307,11 @@ export function creditRowView(r: any) {
     joinedAt: r.joinedAt ?? null,
     earnedAt: r.earnedAt ?? null,
     reason: r.kind === 'admin' ? r.reason ?? null : null,
+    businessName: r.kind === 'used' ? r.businessName ?? null : null,
+    accessUntil: r.kind === 'used' ? r.accessUntil ?? null : null,
+    startedBy: r.kind === 'used' ? r.startedBy ?? null : null,
+    /** kind 'used' + pending: months held by a checkout waiting for autopay. */
+    waitingForAutopay: r.kind === 'used' && r.status === 'pending',
     createdAt: r.createdAt,
   };
 }

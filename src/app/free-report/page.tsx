@@ -7,6 +7,7 @@ import { Footer } from '@/components/layout/Footer';
 import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import { BusinessAutocomplete, type SelectedBusiness } from '@/components/shared/BusinessAutocomplete';
 import { PhoneNumberInput } from '@/components/shared/PhoneNumberInput';
+import { ReferralCodeField } from '@/components/shared/ReferralCodeField';
 
 // Illustrative sample only (explicitly labeled "Sample" in the UI) — the
 // fields mirror what the real audit actually checks (photo freshness,
@@ -66,6 +67,7 @@ export default function FreeReportPage() {
 
   const [selected, setSelected] = useState<SelectedBusiness | null>(null);
   const [phone, setPhone] = useState('+91');
+  const [referralCode, setReferralCode] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   // WhatsApp code step — the report only runs for a number that got the code.
@@ -170,6 +172,7 @@ export default function FreeReportPage() {
           googleTypes: business.googleTypes,
           phone,
           otp,
+          referralCode: referralCode || undefined,
         }),
       });
       const json = await res.json();
@@ -316,6 +319,12 @@ export default function FreeReportPage() {
                   We&apos;ll send a code on WhatsApp to confirm this is your number.
                 </p>
               </div>
+
+              <ReferralCodeField
+                value={referralCode}
+                onChange={setReferralCode}
+                inputClassName="w-full px-4 py-3 rounded-lg border border-(--mkt-line) bg-white text-[#101613] uppercase placeholder:normal-case focus:outline-none focus:ring-2 focus:ring-[#006e2c]/40 min-h-[48px]"
+              />
 
               {otpSent && (
                 <div>

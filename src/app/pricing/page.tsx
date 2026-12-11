@@ -12,12 +12,19 @@ import { DurationPicker, pickDuration, getPreferredCycle, setPreferredCycle } fr
 import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import { BookDemoButton } from '@/components/shared/BookDemoButton';
 import { BRAND_ATTRIBUTION } from '@/lib/companyInfo';
+import { WaPricingCard } from '@/components/wa/WaPricingCard';
 
 const TRUST_POINTS = [
   'One plan, no tiers to compare',
   'Includes both the web dashboard and mobile app',
   'Cancel anytime from your dashboard',
   'Setup in one call — no technical work on your end',
+] as const;
+
+const WA_POINTS = [
+  'Works alone — no Google Business plan needed',
+  'CRM included for your WhatsApp leads',
+  'Add the Google Business tools any time, free report included',
 ] as const;
 
 export default function PricingPage() {
@@ -135,6 +142,34 @@ export default function PricingPage() {
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Second product: WhatsApp Marketing on the customer's own number. */}
+      <section id="whatsapp" className="scroll-mt-28 pb-20 sm:pb-28 px-4 sm:px-6 md:px-12">
+        <div className="max-w-[1280px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-x-16 items-start">
+          <div className="lg:col-span-6 lg:pt-6">
+            <p className="mkt-label text-[#128C7E] mb-2">WhatsApp Marketing</p>
+            <h2 className="font-mkt-display text-3xl sm:text-4xl font-semibold text-[#101613] tracking-tight mb-4">
+              Sell on WhatsApp from your own number
+            </h2>
+            <p className="text-[#3d4a3d] text-base sm:text-lg leading-relaxed max-w-md mb-6">
+              A separate plan: connect your WhatsApp Business number, chat with customers in one team
+              inbox and send approved campaigns. Take it on its own or with the Google Business plan —
+              same login, one dashboard.
+            </p>
+            <ul className="flex flex-col gap-3">
+              {WA_POINTS.map((point) => (
+                <li key={point} className="flex items-start gap-3">
+                  <MaterialIcon name="check_circle" size={18} className="text-[#128C7E] shrink-0 mt-0.5" />
+                  <span className="text-[#101613]">{point}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="lg:col-span-6 lg:col-start-7">
+            <WaPricingCard />
           </div>
         </div>
       </section>

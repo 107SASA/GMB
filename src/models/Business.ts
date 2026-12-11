@@ -247,6 +247,26 @@ export interface IBusiness extends Document {
    * Nothing is charged and nothing renews; it simply runs out.
    */
   creditAccessUntil?: Date;
+  /**
+   * Which products this workspace shows (src/lib/wa/products.ts). Unset means
+   * the original GBP product only — every workspace before the WhatsApp
+   * Marketing launch. 'whatsapp' alone = a WhatsApp-only customer: GBP tabs
+   * are hidden. Both = everything in one dashboard.
+   */
+  productLines?: ('gbp' | 'whatsapp')[];
+  /**
+   * WhatsApp Marketing package access, separate from the GBP plan fields
+   * above (paying for one never unlocks the other). Set by a super admin for
+   * now; the package's own checkout writes the same fields later.
+   */
+  whatsappProduct?: {
+    status: 'none' | 'trial' | 'active' | 'past_due' | 'cancelled';
+    /** Access ends here (trial end, or the paid period's end). Unset = no end. */
+    accessUntil?: Date;
+    activatedAt?: Date;
+    activatedBy?: unknown;
+    note?: string;
+  };
   /** Original subscriptions replaced by a recovery checkout — their failure/cancel events are ignored. */
   supersededSubscriptionIds?: string[];
   /** One recovery at a time (lib/billing/paymentRecovery.ts). */
@@ -565,6 +585,20 @@ const BusinessSchema: Schema = new Schema(
     paymentRestoreOnRecovery: { type: Boolean },
     paymentAccessHold: { type: Boolean },
     creditAccessUntil: { type: Date },
+    productLines: { type: [{ type: String, enum: ['gbp', 'whatsapp'] }], default: undefined },
+    whatsappProduct: {
+      type: new Schema(
+        {
+          status: { type: String, enum: ['none', 'trial', 'active', 'past_due', 'cancelled'], default: 'none' },
+          accessUntil: { type: Date },
+          activatedAt: { type: Date },
+          activatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+          note: { type: String, maxlength: 300 },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
     supersededSubscriptionIds: { type: [String], default: undefined },
     recoveryLock: { token: { type: String }, until: { type: Date } },
     recoveryCheckout: {

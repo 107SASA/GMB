@@ -8,6 +8,8 @@ import { requireClient } from '@/lib/auth';
 export interface BusinessContext {
   ok: true;
   userId: string;
+  /** Who is actually signed in: a staff member's own id, else the same as userId. */
+  actorUserId?: string;
   organizationId: string;
   businessId: string;
   business: Record<string, any>;
@@ -98,6 +100,7 @@ export async function requireBusinessContext(
   return {
     ok: true,
     userId: auth.userId,
+    actorUserId: auth.actorUserId,
     organizationId,
     businessId,
     business,

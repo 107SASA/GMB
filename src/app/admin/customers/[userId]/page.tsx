@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import { telHref, waHref } from '@/lib/phoneLinks';
 import { ActivityBadge, agoLabel, CALL_OUTCOME_LABELS, type ActivityStatus } from '@/components/admin/customers/ActivityBadge';
+import WaProductCard from '@/components/admin/WaProductCard';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types (mirror GET /api/admin/customers/[userId]/activity)
@@ -468,6 +469,7 @@ function BillingTab({ data }: { data: Data }) {
           Open Billing Controls →
         </Link>
       </div>
+      {business && <WaProductCard businessId={business._id} />}
       {otherBusinesses.length > 0 && (
         <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4">
           <div className="flex items-center gap-2 mb-2">

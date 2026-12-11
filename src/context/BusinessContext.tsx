@@ -30,6 +30,10 @@ interface Business {
   };
   website?: string;
   phone?: string;
+  /** Products this workspace shows — see lib/wa/products.ts. Unset = GBP only. */
+  productLines?: ('gbp' | 'whatsapp')[];
+  /** WhatsApp Marketing package access (separate from the GBP plan). */
+  whatsappProduct?: { status?: string; accessUntil?: string | null };
 }
 
 interface BusinessContextType {

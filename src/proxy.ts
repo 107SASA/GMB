@@ -4,6 +4,7 @@ import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import Business from '@/models/Business';
 import { isWorkspaceUnlocked } from '@/lib/workspaceAccess';
+import { isGbpOnlyPage, showsGbp } from '@/lib/wa/products';
 import { isSessionEpochValid } from '@/lib/sessionEpoch';
 import { publicUrl } from '@/lib/publicUrl';
 import { CHOOSE_WORKSPACE_COOKIE, CHOOSE_WORKSPACE_PATH } from '@/lib/loginWorkspace';
@@ -192,8 +193,8 @@ export default async function proxy(request: NextRequest) {
         .lean<{ role?: string; subscriptionPlan?: string; sessionEpoch?: number; staffOwnerId?: unknown }>(),
       businessId
         ? Business.findById(businessId)
-            .select('subscriptionStatus freeAuditUsed intakeCompleted createdAt trialEndsAt trialCancelledAt paymentGraceEndsAt paymentAccessHold creditAccessUntil')
-            .lean<{ subscriptionStatus?: string; freeAuditUsed?: boolean; intakeCompleted?: boolean; createdAt?: Date; trialEndsAt?: Date; trialCancelledAt?: Date; paymentGraceEndsAt?: Date; paymentAccessHold?: boolean; creditAccessUntil?: Date }>()
+            .select('subscriptionStatus freeAuditUsed intakeCompleted createdAt trialEndsAt trialCancelledAt paymentGraceEndsAt paymentAccessHold creditAccessUntil productLines')
+            .lean<{ productLines?: string[]; subscriptionStatus?: string; freeAuditUsed?: boolean; intakeCompleted?: boolean; createdAt?: Date; trialEndsAt?: Date; trialCancelledAt?: Date; paymentGraceEndsAt?: Date; paymentAccessHold?: boolean; creditAccessUntil?: Date }>()
         : Promise.resolve(null),
     ]);
     if (!user) return NextResponse.next();
@@ -247,6 +248,12 @@ export default async function proxy(request: NextRequest) {
 
     if (!businessId) return NextResponse.next();
     if (!business) return NextResponse.next();
+
+    // WhatsApp-only workspace (WhatsApp Marketing package, no GBP product):
+    // GBP pages are not part of what it bought — send it to its inbox.
+    if (!showsGbp(business) && isGbpOnlyPage(pathname)) {
+      return NextResponse.redirect(publicUrl('/dashboard/wa/inbox', request));
+    }
 
     // Subscribed workspace (or an existing paid user) -> dashboard is open,
     // once the one-time post-payment intake is done. Only NEW workspaces are

@@ -1226,6 +1226,16 @@ async function handleMetaWebhook(req: Request) {
 
     for (const entry of payload.entry || []) {
       for (const change of entry.changes || []) {
+        // WhatsApp Marketing product: events for a customer's own connected
+        // number (Embedded Signup) go to its own inbox, never to the platform
+        // or legacy tenant pipelines below. Anything else returns false.
+        try {
+          const { handleProductWebhookChange } = await import('@/services/wa/webhook');
+          if (await handleProductWebhookChange(entry, change)) continue;
+        } catch (e) {
+          console.error('[meta-webhook] product number handling error:', e);
+        }
+
         // Meta can pause or reject an approved message template at any
         // time (policy violation, low quality rating, etc) — this
         // silently breaks the 24h-window retry fallback in

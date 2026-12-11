@@ -74,6 +74,14 @@ export const PURGE_TARGETS: PurgeTarget[] = [
   { model: 'WhatsAppCampaignRecipient', by: { leadId: 'leadId' }, category: 'a', what: 'WhatsApp sends to these leads (name, phone, result)' },
   { model: 'WhatsAppThread', by: { businessId: 'businessId', userId: 'userId' }, category: 'a', what: 'their chat in the Super Admin WhatsApp Inbox' },
   { model: 'WhatsAppMessage', by: { businessId: 'businessId', userId: 'userId' }, category: 'a', what: 'their WhatsApp messages with Growwmatics AI (Inbox record)' },
+  // WhatsApp Marketing package — the workspace's own number and chats.
+  { model: 'WaAccount', by: { businessId: 'businessId', userId: 'userId' }, category: 'a', what: 'connected WhatsApp number (Meta account ids, encrypted access token)' },
+  { model: 'WaContact', by: { businessId: 'businessId' }, category: 'a', what: 'WhatsApp contacts (names, phone numbers, tags, opt-outs)' },
+  { model: 'WaConversation', by: { businessId: 'businessId' }, category: 'a', what: 'WhatsApp inbox conversations' },
+  { model: 'WaMessage', by: { businessId: 'businessId' }, category: 'a', what: 'WhatsApp messages with their customers' },
+  { model: 'WaTemplate', by: { businessId: 'businessId' }, category: 'a', what: 'WhatsApp message templates' },
+  { model: 'WaCampaign', by: { businessId: 'businessId' }, category: 'a', what: 'WhatsApp campaigns' },
+  { model: 'WaCampaignRecipient', by: { businessId: 'businessId' }, category: 'a', what: 'who each WhatsApp campaign went to (phone numbers, delivery status)' },
   // ── a: Google connection data ──
   { model: 'GBPToken', by: { businessId: 'businessId' }, category: 'a', what: 'Google OAuth tokens (revoked with Google first)' },
   { model: 'PendingGbpConnection', by: { businessId: 'businessId' }, category: 'a', what: 'pending Google connections' },

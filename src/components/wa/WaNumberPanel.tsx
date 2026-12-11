@@ -174,6 +174,7 @@ export default function WaNumberPanel() {
           override_default_response_type: true,
           extras: {
             setup: {},
+            version: 'v4',
             sessionInfoVersion: '3',
             ...(mode === 'app' ? { featureType: 'whatsapp_business_app_onboarding' } : {}),
           },

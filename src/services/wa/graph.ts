@@ -3,10 +3,13 @@
  *
  * Unlike services/whatsapp/meta.ts (the single GrowwMatics platform number
  * from .env), every call here takes the customer's own phone number id and
- * token from their WaAccount. Configure the Tech Provider app with:
- *   META_APP_ID                   the Meta app id
- *   META_APP_SECRET               (already used for webhook signatures)
+ * token from their WaAccount. The Tech Provider (Embedded Signup) app can be
+ * a different Meta app from the one that sends review requests:
+ *   META_ES_APP_ID                Tech Provider app id
+ *   META_ES_APP_SECRET            Tech Provider app secret (also accepted on webhooks)
  *   META_ES_CONFIG_ID             Embedded Signup configuration id
+ * When META_ES_APP_ID / META_ES_APP_SECRET are unset, META_APP_ID /
+ * META_APP_SECRET are used (single-app setups).
  *   META_GRAPH_API_VERSION        optional, defaults to v23.0
  * Message sends obey lib/outboundSuppression.ts like every other sender.
  */
@@ -23,9 +26,17 @@ export function graphVersion(): string {
   return process.env.META_GRAPH_API_VERSION || 'v23.0';
 }
 
+function signupAppId(): string | undefined {
+  return process.env.META_ES_APP_ID || process.env.META_APP_ID;
+}
+
+function signupAppSecret(): string | undefined {
+  return process.env.META_ES_APP_SECRET || process.env.META_APP_SECRET;
+}
+
 /** Public Embedded Signup settings for the browser, or null when not set up. */
 export function embeddedSignupConfig(): { appId: string; configId: string; graphVersion: string } | null {
-  const appId = process.env.META_APP_ID;
+  const appId = signupAppId();
   const configId = process.env.META_ES_CONFIG_ID;
   if (!appId || !configId) return null;
   return { appId, configId, graphVersion: graphVersion() };
@@ -73,9 +84,9 @@ async function graph<T = any>(
 
 /** Swap the Embedded Signup code for the customer's business token. */
 export async function exchangeSignupCode(code: string): Promise<GraphResult<{ access_token: string }>> {
-  const appId = process.env.META_APP_ID;
-  const appSecret = process.env.META_APP_SECRET;
-  if (!appId || !appSecret) return { ok: false, error: 'META_APP_ID / META_APP_SECRET are not set' };
+  const appId = signupAppId();
+  const appSecret = signupAppSecret();
+  if (!appId || !appSecret) return { ok: false, error: 'META_ES_APP_ID / META_ES_APP_SECRET are not set' };
   const res = await graph<{ access_token: string }>('GET', 'oauth/access_token', null, undefined, {
     client_id: appId,
     client_secret: appSecret,

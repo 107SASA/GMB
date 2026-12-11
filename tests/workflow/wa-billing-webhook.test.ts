@@ -118,3 +118,21 @@ test('a WhatsApp-only workspace stays WhatsApp-only after paying, and a free GBP
   await deliver(subEvent('subscription.activated', 'sub_wa_5', freeGbp));
   assert.deepEqual([...(await m.Business.findById(freeGbp).lean()).productLines].sort(), ['gbp', 'whatsapp']);
 });
+
+test('a yearly WhatsApp subscription is recorded as yearly with a year of access', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const id = await gbpWorkspace('sub_wa_6');
+  const ev: any = subEvent('subscription.activated', 'sub_wa_6', id);
+  ev.payload.subscription.entity.notes.cycle = 'yearly';
+  ev.payload.subscription.entity.current_end = Math.floor(Date.now() / 1000) + 365 * 86400;
+  await deliver(ev);
+  const b: any = await m.Business.findById(id).lean();
+  assert.equal(b.whatsappProduct.status, 'active');
+  assert.equal(b.whatsappProduct.billingCycle, 'yearly');
+  assert.ok(new Date(b.whatsappProduct.accessUntil).getTime() > Date.now() + 364 * 86400_000);
+
+  // A monthly checkout (no cycle note) is recorded as monthly.
+  const monthly = await gbpWorkspace('sub_wa_7');
+  await deliver(subEvent('subscription.activated', 'sub_wa_7', monthly));
+  assert.equal(((await m.Business.findById(monthly).lean()) as any).whatsappProduct.billingCycle, 'monthly');
+});

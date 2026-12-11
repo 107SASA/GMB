@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { WhatsAppIcon } from "@/components/ui/WhatsAppIcon";
@@ -444,6 +445,14 @@ function HeroCopy() {
           origin="hero"
           className="w-full sm:w-auto px-6 sm:px-7 py-3.5 sm:py-4 rounded-lg bg-white border border-(--mkt-line) text-[#101613] font-semibold hover:border-[#006e2c] hover:text-[#006e2c] transition-colors min-h-[48px] text-sm sm:text-base"
         />
+        {/* Second product: WhatsApp Marketing plan (Pricing page → sign up / buy). */}
+        <Link
+          href="/pricing#whatsapp"
+          className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-6 sm:px-7 py-3.5 sm:py-4 rounded-lg bg-white border border-[#25D366] text-[#0b7a3b] font-semibold hover:bg-[#e7f9ee] transition-colors min-h-[48px] text-sm sm:text-base"
+        >
+          <WhatsAppIcon size={18} className="shrink-0" />
+          WhatsApp Marketing
+        </Link>
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 mkt-label text-[#6b756f]">
         <span className="inline-flex items-center gap-1.5">

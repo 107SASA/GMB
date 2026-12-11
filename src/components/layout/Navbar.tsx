@@ -13,7 +13,6 @@ const navLinks = [
   { name: "Showcase", href: "/showcase" },
   { name: "About Us", href: "/about" },
   { name: "Free GBP Report", href: "/free-report" },
-  { name: "WhatsApp Marketing", href: "/pricing#whatsapp" },
   { name: "Partners", href: "/growth-partner" },
 ];
 

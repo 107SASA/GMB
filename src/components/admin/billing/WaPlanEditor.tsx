@@ -7,11 +7,12 @@ interface Plan {
   displayName: string;
   description: string;
   priceInr: number;
+  yearlyPriceInr: number | null;
   features: string[];
   enabled: boolean;
 }
 
-/** Super admin: the WhatsApp Marketing package's monthly plan. */
+/** Super admin: the WhatsApp Marketing package's plan — monthly price and optional yearly price. */
 export function WaPlanEditor() {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [features, setFeatures] = useState('');
@@ -61,7 +62,7 @@ export function WaPlanEditor() {
         <h2 className="text-base font-bold text-on-surface">WhatsApp Marketing plan</h2>
       </div>
       <p className="text-sm text-on-surface-variant">
-        Monthly subscription for the WhatsApp package, paid by Razorpay autopay. Separate from the GBP plan. Meta’s message
+        Monthly subscription for the WhatsApp package, plus an optional yearly price, paid by Razorpay autopay. Separate from the GBP plan. Meta’s message
         charges are not included — customers pay Meta directly.
       </p>
 
@@ -87,6 +88,29 @@ export function WaPlanEditor() {
           />
         </label>
       </div>
+
+      <label className="block text-sm">
+        <span className="mb-1 block font-medium text-on-surface">Price per year (₹) — leave empty for no yearly option</span>
+        <input
+          className={`${input} sm:max-w-[calc(50%-0.375rem)]`}
+          type="number"
+          min={0}
+          step={1}
+          placeholder={plan.priceInr ? `e.g. ${(plan.priceInr * 10).toLocaleString('en-IN')} (2 months free)` : ''}
+          value={plan.yearlyPriceInr ?? ''}
+          onChange={(e) => {
+            const v = Math.round(Number(e.target.value) || 0);
+            setPlan({ ...plan, yearlyPriceInr: v > 0 ? v : null });
+          }}
+        />
+        {plan.yearlyPriceInr && plan.priceInr > 0 ? (
+          <span className="mt-1 block text-xs text-on-surface-variant">
+            {plan.yearlyPriceInr < plan.priceInr * 12
+              ? `Customers save ₹${(plan.priceInr * 12 - plan.yearlyPriceInr).toLocaleString('en-IN')} a year (${Math.round((1 - plan.yearlyPriceInr / (plan.priceInr * 12)) * 100)}% off monthly).`
+              : 'This is not cheaper than 12 monthly payments.'}
+          </span>
+        ) : null}
+      </label>
 
       <label className="block text-sm">
         <span className="mb-1 block font-medium text-on-surface">Short description</span>

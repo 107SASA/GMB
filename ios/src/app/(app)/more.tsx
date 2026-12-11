@@ -32,6 +32,8 @@ interface MenuItem {
   surface?: SurfaceKey;
   /** When true, only shown to Super Admin users. */
   superAdminOnly?: boolean;
+  /** When true, hidden for team members (staff logins) — the server refuses them too. */
+  ownerOnly?: boolean;
 }
 
 const MENU: { section: string; items: MenuItem[] }[] = [
@@ -65,6 +67,8 @@ const MENU: { section: string; items: MenuItem[] }[] = [
       { label: 'Settings', icon: 'settings', href: '/settings', tint: 'textDim' },
       { label: 'Review settings', icon: 'chatbubbles', href: '/review-settings', tint: 'amber', surface: 'reviews' },
       { label: 'Billing', icon: 'card', href: '/billing', tint: 'cyan' },
+      // Open on free workspaces too: free customers refer and earn credit.
+      { label: 'Refer & Earn', icon: 'gift', href: '/refer', tint: 'emerald', ownerOnly: true },
       { label: 'Profile', icon: 'person', href: '/profile', tint: 'brandBright' },
     ],
   },
@@ -212,7 +216,11 @@ export default function MoreScreen() {
         <BusinessSwitcher />
 
         {MENU.map(({ section, items }) => {
-          const visibleItems = items.filter((item) => !item.superAdminOnly || user?.role === 'SUPER_ADMIN');
+          const visibleItems = items.filter(
+            (item) =>
+              (!item.superAdminOnly || user?.role === 'SUPER_ADMIN') &&
+              (!item.ownerOnly || user?.role !== 'BUSINESS_STAFF')
+          );
           if (visibleItems.length === 0) return null;
           return (
             <View key={section}>

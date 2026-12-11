@@ -5,11 +5,13 @@ import { AlertTriangle } from 'lucide-react';
 import { TrialOfferCard, FailurePolicyCard, RemindersCard, type PolicyResponse } from '@/components/admin/billing/PolicyCards';
 import { SubscriptionsMonitor } from '@/components/admin/billing/SubscriptionsMonitor';
 import { ReviewQueue } from '@/components/admin/billing/ReviewQueue';
+import { WaPlanEditor } from '@/components/admin/billing/WaPlanEditor';
 
 const TABS = [
   { id: 'policy', label: 'Policies' },
   { id: 'subscriptions', label: 'Subscriptions' },
   { id: 'review', label: 'Needs review' },
+  { id: 'whatsapp', label: 'WhatsApp plan' },
 ] as const;
 
 /**
@@ -82,6 +84,7 @@ export default function AdminBillingPage() {
       )}
       {tab === 'subscriptions' && <SubscriptionsMonitor onChanged={load} />}
       {tab === 'review' && <ReviewQueue onChanged={load} />}
+      {tab === 'whatsapp' && <WaPlanEditor />}
     </div>
   );
 }

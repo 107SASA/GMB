@@ -266,6 +266,19 @@ export interface IBusiness extends Document {
     activatedAt?: Date;
     activatedBy?: unknown;
     note?: string;
+    /** manual = switched on by a super admin; razorpay = paid through checkout. */
+    source?: 'manual' | 'razorpay';
+    /** The paying Razorpay subscription (services/wa/billing.ts). */
+    razorpaySubscriptionId?: string;
+    /** A checkout opened but not paid yet; becomes razorpaySubscriptionId on activation. */
+    pendingSubscriptionId?: string;
+    razorpayMode?: 'test' | 'live';
+    /** Razorpay's own status for the subscription (active, pending, halted, cancelled…). */
+    subscriptionStatus?: string;
+    currentPeriodEnd?: Date;
+    cancelAtPeriodEnd?: boolean;
+    /** Newest Razorpay event applied — older deliveries are ignored. */
+    lastEventAt?: Date;
   };
   /** Original subscriptions replaced by a recovery checkout — their failure/cancel events are ignored. */
   supersededSubscriptionIds?: string[];
@@ -594,6 +607,14 @@ const BusinessSchema: Schema = new Schema(
           activatedAt: { type: Date },
           activatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
           note: { type: String, maxlength: 300 },
+          source: { type: String, enum: ['manual', 'razorpay'] },
+          razorpaySubscriptionId: { type: String },
+          pendingSubscriptionId: { type: String },
+          razorpayMode: { type: String, enum: ['test', 'live'] },
+          subscriptionStatus: { type: String },
+          currentPeriodEnd: { type: Date },
+          cancelAtPeriodEnd: { type: Boolean },
+          lastEventAt: { type: Date },
         },
         { _id: false }
       ),
@@ -695,6 +716,15 @@ BusinessSchema.index({ userId: 1 });
 // A Growth Partner's referred workspaces (sparse: most have none).
 BusinessSchema.index({ partnerId: 1, createdAt: -1 }, { partialFilterExpression: { partnerId: { $type: 'objectId' } } });
 BusinessSchema.index({ organizationId: 1 });
+// WhatsApp Marketing package: Razorpay webhooks find the workspace by subscription id.
+BusinessSchema.index(
+  { 'whatsappProduct.razorpaySubscriptionId': 1 },
+  { partialFilterExpression: { 'whatsappProduct.razorpaySubscriptionId': { $type: 'string' } } }
+);
+BusinessSchema.index(
+  { 'whatsappProduct.pendingSubscriptionId': 1 },
+  { partialFilterExpression: { 'whatsappProduct.pendingSubscriptionId': { $type: 'string' } } }
+);
 
 /**
  * placeId is unique PER TENANT, not globally.

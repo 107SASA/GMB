@@ -7,7 +7,15 @@ type Status = 'none' | 'trial' | 'active' | 'past_due' | 'cancelled';
 
 interface State {
   productLines: ('gbp' | 'whatsapp')[];
-  whatsappProduct: { status: Status; accessUntil: string | null; note: string; activatedAt: string | null };
+  whatsappProduct: {
+    status: Status;
+    accessUntil: string | null;
+    note: string;
+    activatedAt: string | null;
+    source?: 'manual' | 'razorpay' | null;
+    razorpaySubscriptionId?: string | null;
+    cancelAtPeriodEnd?: boolean;
+  };
   accessActive: boolean;
   account: { displayPhone: string; verifiedName: string; status: string; coexistence: boolean } | null;
 }
@@ -82,6 +90,12 @@ export default function WaProductCard({ businessId }: { businessId: string }) {
         msg ? <p className="text-sm text-error">{msg}</p> : <Loader2 className="h-4 w-4 animate-spin" />
       ) : (
         <div className="space-y-3 text-sm">
+          {state.whatsappProduct.source === 'razorpay' && (
+            <p className="rounded-lg bg-surface-container px-3 py-2 text-xs text-on-surface-variant">
+              Paid by the customer through Razorpay ({state.whatsappProduct.razorpaySubscriptionId})
+              {state.whatsappProduct.cancelAtPeriodEnd ? ' — cancels at period end' : ''}. Renewals update this automatically.
+            </p>
+          )}
           <div>
             <p className="mb-1 text-xs font-semibold text-on-surface-variant">Dashboard shows</p>
             <label className="mr-4 inline-flex items-center gap-1.5"><input type="checkbox" checked={gbp} onChange={(e) => setGbp(e.target.checked)} /> GBP tools</label>

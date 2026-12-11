@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { MaterialIcon } from '@/components/ui/MaterialIcon';
 import { BusinessAutocomplete, type SelectedBusiness } from '@/components/shared/BusinessAutocomplete';
 import { PhoneNumberInput } from '@/components/shared/PhoneNumberInput';
@@ -30,6 +30,12 @@ export default function SignupForm() {
   const [loading, setLoading] = useState(false);
 
   const businessReady = !!selected || (manual && bizName.trim().length > 1);
+  // /signup?product=whatsapp — WhatsApp Marketing sign-up (WhatsApp-only workspace).
+  // Read after mount so the server and first client render match.
+  const [forWhatsApp, setForWhatsApp] = useState(false);
+  useEffect(() => {
+    setForWhatsApp(new URLSearchParams(window.location.search).get('product') === 'whatsapp');
+  }, []);
 
   const sendCode = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -74,6 +80,7 @@ export default function SignupForm() {
           otp,
           name: name.trim(),
           channel: 'website',
+          ...(forWhatsApp && { product: 'whatsapp' }),
           referralCode: referralCode || undefined,
           business: selected
             ? { googlePlaceId: selected.googlePlaceId, name: selected.name, city: selected.city, category: selected.category }
@@ -89,7 +96,10 @@ export default function SignupForm() {
       const next = new URLSearchParams(window.location.search).get('next');
       // Existing accounts go to their dashboard; new free accounts to the CRM
       // (or the upgrade page when they came from Pricing).
-      window.location.href = data.outcome === 'existing' ? '/dashboard' : next === 'upgrade' ? '/dashboard/upgrade' : '/dashboard/crm';
+      // WhatsApp Marketing sign-ups go to the WhatsApp plan.
+      window.location.href = forWhatsApp
+        ? '/dashboard/wa/plan'
+        : data.outcome === 'existing' ? '/dashboard' : next === 'upgrade' ? '/dashboard/upgrade' : '/dashboard/crm';
     } catch {
       setError('Network error. Please try again.');
       setLoading(false);
@@ -102,9 +112,13 @@ export default function SignupForm() {
   return (
     <div className="w-full bg-surface-container-lowest rounded-xl card-shadow border border-outline-variant p-6 sm:p-10">
       <div className="text-center mb-8">
-        <h1 className="text-headline-md font-heading text-on-surface mb-2">Create your free account</h1>
+        <h1 className="text-headline-md font-heading text-on-surface mb-2">
+          {forWhatsApp ? 'Start WhatsApp Marketing' : 'Create your free account'}
+        </h1>
         <p className="text-sm text-on-surface-variant">
-          Free CRM and visiting-card scanner — plus a free report on how your business shows up on Google.
+          {forWhatsApp
+            ? 'Your own WhatsApp number with a team inbox, bulk campaigns and approved templates. Create your account, then choose your plan.'
+            : 'Free CRM and visiting-card scanner — plus a free report on how your business shows up on Google.'}
         </p>
       </div>
 

@@ -51,3 +51,19 @@ test('pages a WhatsApp-only workspace is sent away from', () => {
   assert.equal(isGbpOnlyPage('/dashboard/profile'), false);
   assert.equal(isGbpOnlyPage('/admin'), false);
 });
+
+test('a WhatsApp-only workspace shows the GBP tabs as soon as GBP is paid by any route', () => {
+  assert.deepEqual(workspaceProducts({ productLines: ['whatsapp'] }), ['whatsapp']);
+  assert.deepEqual(workspaceProducts({ productLines: ['whatsapp'], subscriptionStatus: 'trialing' }), ['whatsapp']);
+  assert.deepEqual(workspaceProducts({ productLines: ['whatsapp'], subscriptionStatus: 'active' }).sort(), ['gbp', 'whatsapp']);
+  assert.deepEqual(workspaceProducts({ productLines: ['whatsapp'], subscriptionStatus: 'canceled' }), ['whatsapp']);
+  const credit = new Date(Date.now() + 86400_000);
+  assert.ok(showsGbp({ productLines: ['whatsapp'], creditAccessUntil: credit }));
+});
+
+test('the add-Google page stays open to a WhatsApp-only workspace', () => {
+  assert.equal(isGbpOnlyPage('/dashboard/add-google'), false);
+  assert.equal(isGbpOnlyPage('/dashboard/crm'), false);
+  assert.equal(isGbpOnlyPage('/dashboard/crm/growth-report'), false);
+  assert.equal(isGbpOnlyPage('/dashboard/audit'), true);
+});

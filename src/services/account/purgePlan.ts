@@ -141,6 +141,7 @@ export const NOT_PURGED: Record<string, string> = {
   CreditCheckout: 'billing record: free-month credit held / spent by one Razorpay checkout (ids, months, frozen amount — no personal fields), kept with the billing record like BillingEvent',
   TrialClaim: 'one-free-trial-per-phone record — phone stored only as a one-way hash; deleting it would let a recreated account take a second trial',
   BillingPlan: 'platform configuration',
+  WaPlan: 'platform configuration (WhatsApp Marketing package price)',
   Plan: 'platform configuration',
   PlanConfig: 'platform configuration',
   PlatformSettings: 'platform configuration',

@@ -12,7 +12,9 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Super admin: a workspace's products and WhatsApp Marketing package.
- * Until the package has its own checkout, this is how it is switched on.
+ * Customers can also subscribe themselves (services/wa/billing.ts); this
+ * switches it on by hand (trials, offline payments) and never removes a
+ * paying customer's Razorpay link.
  *
  * GET  ?businessId=
  * PUT  { businessId, productLines: ['gbp'|'whatsapp', ...], status, accessUntil?, note? }
@@ -27,6 +29,9 @@ function view(b: any, account: any) {
       accessUntil: b.whatsappProduct?.accessUntil ? new Date(b.whatsappProduct.accessUntil).toISOString() : null,
       note: b.whatsappProduct?.note || '',
       activatedAt: b.whatsappProduct?.activatedAt ? new Date(b.whatsappProduct.activatedAt).toISOString() : null,
+      source: b.whatsappProduct?.source || null,
+      razorpaySubscriptionId: b.whatsappProduct?.razorpaySubscriptionId || null,
+      cancelAtPeriodEnd: !!b.whatsappProduct?.cancelAtPeriodEnd,
     },
     accessActive: whatsappAccessActive(b),
     account: account ? toPublicAccount(account) : null,
@@ -71,20 +76,24 @@ export async function PUT(req: Request) {
     if (!before) return NextResponse.json({ success: false, error: 'Workspace not found' }, { status: 404 });
 
     const turningOn = (status === 'trial' || status === 'active') && !['trial', 'active'].includes(before.whatsappProduct?.status);
+    // Field by field, so a paying customer's Razorpay link (services/wa/billing.ts) survives.
     const whatsappProduct: Record<string, unknown> = {
-      status,
-      note: typeof body.note === 'string' ? body.note.slice(0, 300) : before.whatsappProduct?.note,
-      activatedAt: turningOn ? new Date() : before.whatsappProduct?.activatedAt,
-      activatedBy: turningOn ? auth.userId : before.whatsappProduct?.activatedBy,
+      'whatsappProduct.status': status,
+      'whatsappProduct.note': typeof body.note === 'string' ? body.note.slice(0, 300) : before.whatsappProduct?.note,
     };
-    if (accessUntil) whatsappProduct.accessUntil = accessUntil;
+    if (turningOn) {
+      whatsappProduct['whatsappProduct.activatedAt'] = new Date();
+      whatsappProduct['whatsappProduct.activatedBy'] = auth.userId;
+      if (before.whatsappProduct?.source !== 'razorpay') whatsappProduct['whatsappProduct.source'] = 'manual';
+    }
+    if (accessUntil) whatsappProduct['whatsappProduct.accessUntil'] = accessUntil;
 
     // GBP-only stays "unset" so the workspace reads exactly as before the launch.
     const unsetLines = lines.length === 1 && lines[0] === 'gbp';
     const after: any = await Business.findByIdAndUpdate(
       businessId,
       {
-        $set: { whatsappProduct, ...(unsetLines ? {} : { productLines: [...new Set(lines)] }) },
+        $set: { ...whatsappProduct, ...(unsetLines ? {} : { productLines: [...new Set(lines)] }) },
         ...(unsetLines ? { $unset: { productLines: 1 } } : {}),
       },
       { new: true }

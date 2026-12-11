@@ -34,6 +34,8 @@ export interface FreeSignupInput {
   personName: string;
   business: FreeSignupBusiness;
   channel: 'app' | 'website';
+  /** Signed up for WhatsApp Marketing (/signup?product=whatsapp): a WhatsApp-only workspace, no free GBP report. */
+  product?: 'whatsapp';
 }
 
 export type FreeSignupOutcome = 'created' | 'claimed' | 'existing';
@@ -95,6 +97,15 @@ export async function registerFreeAccount(input: FreeSignupInput): Promise<FreeS
   // A verified free account is a real account, not a shadow one any more —
   // from now on the website free report logs this number in.
   await User.updateOne({ _id: user._id }, { $set: { isShadowAccount: false, claimedAt: new Date(), activeBusinessId: business._id } });
+
+  // WhatsApp Marketing sign-up: the workspace shows only the WhatsApp tabs.
+  // A taken-over shadow account already has a free Google report, so it keeps
+  // the GBP tabs too rather than hiding that report.
+  if (input.product === 'whatsapp') {
+    const lines = existing.user ? ['gbp', 'whatsapp'] : ['whatsapp'];
+    await Business.updateOne({ _id: business._id }, { $set: { productLines: lines } });
+    business.productLines = lines;
+  }
   await markPhoneVerified(user._id, 'whatsapp_otp').catch(() => {});
 
   // Sales: a prospect in the super-admin CRM.
@@ -108,7 +119,7 @@ export async function registerFreeAccount(input: FreeSignupInput): Promise<FreeS
 
   // Free Google profile report in the background when a listing was picked.
   let auditId: string | null = null;
-  if (business.googlePlaceId && (await getFreeSignupSettings()).autoReport) {
+  if (input.product !== 'whatsapp' && business.googlePlaceId && (await getFreeSignupSettings()).autoReport) {
     try {
       const { startOrReuseFreeReport } = await import('@/services/leads/freeReport');
       const org = organization ?? (await Organization.findById(user.organizationId));

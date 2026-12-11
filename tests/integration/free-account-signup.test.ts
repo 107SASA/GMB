@@ -152,3 +152,13 @@ test('admin: free accounts are real accounts labelled "Free CRM"; every free acc
   const fn = read('src/services/inngest/functions.ts');
   for (const step of ['ensure-free-account-leads', 'sync-free-account-signals', 'free-report-nudges']) assert.ok(fn.includes(step), step);
 });
+
+test('sign-up for WhatsApp Marketing: WhatsApp-only workspace, no free Google report run, lands on the WhatsApp plan', () => {
+  const svc = read('src/services/auth/freeAccount.ts');
+  assert.match(svc, /input\.product === 'whatsapp'[\s\S]{0,200}existing\.user \? \['gbp', 'whatsapp'\] : \['whatsapp'\]/);
+  assert.match(svc, /input\.product !== 'whatsapp' && business\.googlePlaceId/);
+  const route = read('src/app/api/auth/signup/route.ts');
+  assert.match(route, /body\.product === 'whatsapp'/);
+  const form = read('src/app/(auth)/signup/SignupForm.tsx');
+  assert.match(form, /forWhatsApp\s*\?\s*'\/dashboard\/wa\/plan'/);
+});

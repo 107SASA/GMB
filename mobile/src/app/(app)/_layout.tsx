@@ -120,6 +120,7 @@ export default function AppLayout() {
       <Tabs.Screen name="billing" options={{ href: null }} />
       <Tabs.Screen name="profile" options={{ href: null }} />
       <Tabs.Screen name="notifications" options={{ href: null }} />
+      <Tabs.Screen name="refer" options={{ href: null }} />
     </Tabs>
     {/* Android: collects a photo/video taken in the app camera if the system
         closed the app meanwhile (otherwise the capture was silently lost). */}

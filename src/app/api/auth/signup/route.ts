@@ -76,7 +76,8 @@ export async function POST(req: Request) {
       }
     }
 
-    const result = await registerFreeAccount({ phone, personName, business, channel });
+    const product = body.product === 'whatsapp' ? ('whatsapp' as const) : undefined;
+    const result = await registerFreeAccount({ phone, personName, business, channel, product });
 
     // Referral (Growth Partner or customer Refer & Earn): the link's cookie or
     // a code typed into the form. Only a new account — never an existing one.

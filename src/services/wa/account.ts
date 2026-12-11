@@ -74,6 +74,14 @@ export async function connectWhatsAppAccount(input: ConnectInput): Promise<Conne
     return { ok: false, error: 'Meta did not return the WhatsApp account details — please try again.', status: 400 };
   }
 
+  // The GrowwMatics platform number (review requests, sales agents) must never
+  // become a customer number: its inbound messages would move to this inbox and
+  // registering it would replace its PIN.
+  const platformNumberId = (process.env.META_WHATSAPP_PHONE_NUMBER_ID || '').trim();
+  if (platformNumberId && input.phoneNumberId === platformNumberId) {
+    return { ok: false, error: 'This is the GrowwMatics platform number and cannot be connected here. Please use a different number.', status: 409 };
+  }
+
   await dbConnect();
 
   const existing: any = await WaAccount.findOne({ phoneNumberId: input.phoneNumberId }).lean();

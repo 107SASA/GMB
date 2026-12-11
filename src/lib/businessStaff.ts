@@ -75,6 +75,8 @@ export function isOwnerOnlyForStaff(pathname: string, method: string): boolean {
   // Connecting / disconnecting the workspace's WhatsApp number (WhatsApp
   // Marketing). Staff still use the WhatsApp inbox.
   if (under(pathname, '/api/wa/account') && !read) return true;
+  // Buying / cancelling the WhatsApp Marketing plan.
+  if (under(pathname, '/api/wa/billing') && !read) return true;
 
   // Creating / deleting workspaces.
   if (under(pathname, '/api/business/add-workspace')) return true;

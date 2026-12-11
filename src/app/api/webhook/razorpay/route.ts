@@ -107,7 +107,16 @@ export async function POST(request: Request) {
       const subEntity = event?.payload?.subscription?.entity;
       const paymentEntity = event?.payload?.payment?.entity;
 
-      if (HANDLED_EVENTS.has(eventType)) {
+      // WhatsApp Marketing package subscriptions are billed apart from the
+      // GBP plan: they never reach the GBP state machine below.
+      const { isWaRazorpayEvent, applyWaRazorpayEvent } = await import('@/services/wa/billing');
+      if (HANDLED_EVENTS.has(eventType) && (await isWaRazorpayEvent(subEntity, paymentEntity))) {
+        if (subEntity && eventType.startsWith('subscription.')) {
+          const eventAt =
+            typeof event?.created_at === 'number' ? new Date(event.created_at * 1000) : new Date();
+          await applyWaRazorpayEvent({ type: eventType, subEntity, eventAt });
+        }
+      } else if (HANDLED_EVENTS.has(eventType)) {
         // One set of rules for every event — see lib/billing/subscriptionMachine.ts.
         // Razorpay's event created_at orders out-of-order deliveries.
         const eventAt =

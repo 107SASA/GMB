@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import WaPlanCard from '@/components/wa/WaPlanCard';
 import { usePathname } from 'next/navigation';
 import { useBusiness } from '@/context/BusinessContext';
 import { useCurrentUserRole } from '@/hooks/useCurrentUserRole';
@@ -14,6 +15,7 @@ const TABS = [
   { href: '/dashboard/wa/templates', label: 'Templates', icon: 'article' },
   { href: '/dashboard/wa/contacts', label: 'Contacts', icon: 'contacts' },
   { href: '/dashboard/wa/number', label: 'WhatsApp number', icon: 'phone_iphone' },
+  { href: '/dashboard/wa/plan', label: 'Plan', icon: 'credit_card' },
 ];
 
 /**
@@ -31,21 +33,7 @@ export default function WaShell({ children }: { children: React.ReactNode }) {
   }
 
   if (!isSuperAdmin && !whatsappAccessActive(activeBusiness)) {
-    return (
-      <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-outline-variant bg-surface-container-lowest p-8 text-center card-shadow">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary-fixed">
-          <MaterialIcon name="lock" className="text-primary" />
-        </div>
-        <h1 className="text-xl font-bold text-on-surface">WhatsApp Marketing</h1>
-        <p className="mt-2 text-sm text-on-surface-variant">
-          Your own WhatsApp number with a team inbox, bulk campaigns and AI replies. This package is not active for{' '}
-          <span className="font-semibold">{activeBusiness?.name || 'this workspace'}</span> yet.
-        </p>
-        <Link href="/contact" className="mt-6 inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-3 text-sm font-semibold text-on-primary">
-          Talk to us to activate
-        </Link>
-      </div>
-    );
+    return <WaPlanCard mode="buy" />;
   }
 
   return (

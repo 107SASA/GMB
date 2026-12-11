@@ -77,6 +77,8 @@ export function isOwnerOnlyForStaff(pathname: string, method: string): boolean {
   if (under(pathname, '/api/wa/account') && !read) return true;
   // Buying / cancelling the WhatsApp Marketing plan.
   if (under(pathname, '/api/wa/billing') && !read) return true;
+  // Adding a product (e.g. the GBP tools) to the workspace.
+  if (under(pathname, '/api/business/products') && !read) return true;
 
   // Creating / deleting workspaces.
   if (under(pathname, '/api/business/add-workspace')) return true;

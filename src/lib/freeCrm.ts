@@ -6,6 +6,7 @@ import Subscription from '@/models/Subscription';
 import User from '@/models/User';
 import { PLAN_ACCESS_FIELDS, freeCrmEligible, workspaceAccessState } from '@/lib/billing/entitlements';
 import { checkUsageLimit, getPlanLimitsFromDB, resolveUserLimits } from '@/lib/featureGating';
+import { whatsappAccessActive } from '@/lib/wa/products';
 
 /**
  * Free CRM tier — server side.
@@ -15,7 +16,8 @@ import { checkUsageLimit, getPlanLimitsFromDB, resolveUserLimits } from '@/lib/f
  * super admin (Admin → Customers → plan limits / per-customer overrides):
  *   - maxActiveLeads        (Free default 200; 0 turns the free CRM off)
  *   - maxCardScansPerMonth  (Free default 50)
- * Paid workspaces use their plan's limits (Pro: unlimited active leads).
+ * Paid workspaces use their plan's limits (Pro: unlimited active leads); a
+ * workspace paying for WhatsApp Marketing gets the paid lead limit too.
  *
  * "Active lead" = not yet Won or Lost (lifeCycleStage not converted/closed).
  */
@@ -37,11 +39,13 @@ export async function freeCrmAllowed(userId: string, businessId: string): Promis
 
 /** The active-lead cap that applies to this workspace (its owner's overrides included). */
 async function activeLeadLimit(businessId: string): Promise<number> {
-  const business = await Business.findById(businessId).select(`userId ${PLAN_ACCESS_FIELDS}`).lean<any>();
+  const business = await Business.findById(businessId).select(`userId whatsappProduct ${PLAN_ACCESS_FIELDS}`).lean<any>();
   if (!business?.userId) return -1;
   const mode = workspaceAccessState(business).mode;
-  // A workspace with plan access (or in its payment-failure window) is on the paid plan.
-  const plan = mode === 'none' ? 'Free' : 'Pro';
+  // A workspace with plan access (or in its payment-failure window) is on the
+  // paid plan — and so is one paying for WhatsApp Marketing, whose CRM is
+  // part of that package.
+  const plan = mode === 'none' && !whatsappAccessActive(business) ? 'Free' : 'Pro';
   const owner = await User.findById(business.userId).select('role').lean<any>();
   if (owner?.role === 'SUPER_ADMIN') return -1;
   return (await resolveUserLimits(business.userId, plan)).maxActiveLeads;

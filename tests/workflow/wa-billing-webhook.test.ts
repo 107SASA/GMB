@@ -55,14 +55,14 @@ const subEvent = (event: string, subId: string, businessId: string, createdAt = 
   },
 });
 
-async function gbpWorkspace(pendingSubId: string) {
+async function gbpWorkspace(pendingSubId: string, gbpStatus = 'active') {
   const b = await m.Business.create({
     name: `WA ${++seq}`,
     category: 'Bakery',
     address: 'Pune',
     userId: new m.mongoose.Types.ObjectId(),
     organizationId: new m.mongoose.Types.ObjectId(),
-    subscriptionStatus: 'active',
+    subscriptionStatus: gbpStatus,
     whatsappProduct: { status: 'none', pendingSubscriptionId: pendingSubId },
   } as any);
   return String(b._id);
@@ -105,4 +105,16 @@ test('a WhatsApp event for a subscription no workspace opened changes nothing', 
   const b: any = await m.Business.findById(id).lean();
   assert.equal(b.whatsappProduct.status, 'none');
   assert.equal(b.subscriptionStatus, 'active');
+});
+
+test('a WhatsApp-only workspace stays WhatsApp-only after paying, and a free GBP account keeps GBP', async (t) => {
+  if (skipReason) return t.skip(skipReason);
+  const waOnly = await gbpWorkspace('sub_wa_4', 'trialing');
+  await m.Business.updateOne({ _id: waOnly }, { $set: { productLines: ['whatsapp'] } });
+  await deliver(subEvent('subscription.activated', 'sub_wa_4', waOnly));
+  assert.deepEqual([...(await m.Business.findById(waOnly).lean()).productLines], ['whatsapp']);
+
+  const freeGbp = await gbpWorkspace('sub_wa_5', 'trialing');
+  await deliver(subEvent('subscription.activated', 'sub_wa_5', freeGbp));
+  assert.deepEqual([...(await m.Business.findById(freeGbp).lean()).productLines].sort(), ['gbp', 'whatsapp']);
 });

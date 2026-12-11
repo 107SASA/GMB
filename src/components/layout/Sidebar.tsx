@@ -45,6 +45,8 @@ type SidebarLink = {
   ownerOnly?: boolean;
   /** Shown only when the workspace has this product (lib/wa/products.ts). Unset = every workspace. */
   product?: ProductLine;
+  /** Hidden when the workspace already has this product (e.g. the "get WhatsApp" link). */
+  hideWhenProduct?: ProductLine;
 };
 
 const sidebarLinks: SidebarLink[] = [
@@ -54,7 +56,8 @@ const sidebarLinks: SidebarLink[] = [
   { name: "Profile optimization", icon: "rule", href: "/dashboard/profile-optimization", product: "gbp" },
   { name: "Google Profile", icon: "location_on", href: "/dashboard/gbp-profile", product: "gbp" },
   { name: "Review Management", icon: "star", href: "/dashboard/reviews", product: "gbp" },
-  { name: "CRM", icon: "forum", href: "/dashboard/crm", product: "gbp" },
+  // CRM is shared by both products (leads from Google and from WhatsApp).
+  { name: "CRM", icon: "forum", href: "/dashboard/crm" },
   // Content Generator + Content Scheduler were combined into one page (Bug
   // 14) — Existing Posts / Generate / Schedule are now tabs inside /dashboard/content.
   { name: "Content", icon: "campaign", href: "/dashboard/content", product: "gbp" },
@@ -70,10 +73,15 @@ const sidebarLinks: SidebarLink[] = [
   { name: "Templates", icon: "article", href: "/dashboard/wa/templates", product: "whatsapp" },
   { name: "Contacts", icon: "contacts", href: "/dashboard/wa/contacts", product: "whatsapp" },
   { name: "WhatsApp Number", icon: "phone_iphone", href: "/dashboard/wa/number", product: "whatsapp" },
+  { name: "WhatsApp Plan", icon: "credit_card", href: "/dashboard/wa/plan", ownerOnly: true, product: "whatsapp" },
+  // Workspaces without the WhatsApp package: where to find and buy it.
+  { name: "WhatsApp Marketing", icon: "chat", href: "/dashboard/wa/plan", hideWhenProduct: "whatsapp" },
+  // WhatsApp-only workspaces: where to add the Google Business tools.
+  { name: "Google Business tools", icon: "location_on", href: "/dashboard/add-google", hideWhenProduct: "gbp" },
   { name: "WhatsApp AI Agent", icon: "chat", href: "/dashboard/whatsapp", superAdminOnly: true },
   { name: "Settings", icon: "settings", href: "/dashboard/settings" },
   // Billing and Refer & Earn sell / credit the GBP plan — hidden for a
-  // WhatsApp-only workspace until the WhatsApp package has its own checkout.
+  // WhatsApp-only workspace, which pays on WhatsApp Plan instead.
   { name: "Billing", icon: "bar_chart", href: "/dashboard/billing", ownerOnly: true, product: "gbp" },
   { name: "Refer & Earn", icon: "redeem", href: "/dashboard/refer", ownerOnly: true, product: "gbp" },
   { name: "Profile", icon: "person", href: "/dashboard/profile" },
@@ -173,7 +181,8 @@ export function Sidebar() {
     (link) =>
       (!link.superAdminOnly || isSuperAdmin) &&
       !(link.ownerOnly && isStaff) &&
-      (!link.product || products.includes(link.product))
+      (!link.product || products.includes(link.product)) &&
+      !(link.hideWhenProduct && products.includes(link.hideWhenProduct))
   );
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -435,13 +444,23 @@ export function Sidebar() {
 
       {/* Mobile bottom tab bar */}
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-surface-container-lowest border-t border-outline-variant flex items-center justify-around px-2 safe-area-pb">
-        {[
-          { name: "Home", icon: "dashboard", href: "/dashboard" },
-          { name: "Audit", icon: "analytics", href: "/dashboard/audit" },
-          { name: "Reviews", icon: "star", href: "/dashboard/reviews" },
-          { name: "CRM", icon: "forum", href: "/dashboard/crm" },
-          { name: "More", icon: "menu", href: "#more" },
-        ].map((tab) => {
+        {(products.includes("gbp")
+          ? [
+              { name: "Home", icon: "dashboard", href: "/dashboard" },
+              { name: "Audit", icon: "analytics", href: "/dashboard/audit" },
+              { name: "Reviews", icon: "star", href: "/dashboard/reviews" },
+              { name: "CRM", icon: "forum", href: "/dashboard/crm" },
+              { name: "More", icon: "menu", href: "#more" },
+            ]
+          : [
+              // WhatsApp-only workspace: the GBP tabs would only redirect.
+              { name: "Inbox", icon: "chat", href: "/dashboard/wa/inbox" },
+              { name: "Campaigns", icon: "send", href: "/dashboard/wa/campaigns" },
+              { name: "Contacts", icon: "contacts", href: "/dashboard/wa/contacts" },
+              { name: "CRM", icon: "forum", href: "/dashboard/crm" },
+              { name: "More", icon: "menu", href: "#more" },
+            ]
+        ).map((tab) => {
           const isActive = tab.href === "#more" ? false : pathname === tab.href;
           if (tab.href === "#more") {
             return (

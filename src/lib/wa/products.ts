@@ -17,6 +17,9 @@ export type ProductLine = 'gbp' | 'whatsapp';
 
 export interface ProductFacts {
   productLines?: ProductLine[] | string[] | null;
+  /** GBP plan facts: a workspace paying for GBP always shows the GBP tabs. */
+  subscriptionStatus?: string | null;
+  creditAccessUntil?: Date | string | null;
   whatsappProduct?: {
     status?: string | null;
     accessUntil?: Date | string | null;
@@ -26,7 +29,18 @@ export interface ProductFacts {
 /** Products this workspace shows. Unset / empty = the original GBP product. */
 export function workspaceProducts(ws: ProductFacts | null | undefined): ProductLine[] {
   const lines = (ws?.productLines ?? []).filter((p): p is ProductLine => p === 'gbp' || p === 'whatsapp');
-  return lines.length ? [...new Set(lines)] : ['gbp'];
+  if (!lines.length) return ['gbp'];
+  const set = new Set(lines);
+  // Paid for GBP by any route (web, mobile app, super admin, free-month
+  // credit) while set up as WhatsApp-only: the GBP tabs must show.
+  if (!set.has('gbp') && paysForGbp(ws)) set.add('gbp');
+  return [...set];
+}
+
+function paysForGbp(ws: ProductFacts | null | undefined, now: Date = new Date()): boolean {
+  if (['active', 'trial_active', 'past_due'].includes(ws?.subscriptionStatus ?? '')) return true;
+  const credit = ws?.creditAccessUntil ? new Date(ws.creditAccessUntil) : null;
+  return !!credit && !Number.isNaN(credit.getTime()) && credit.getTime() > now.getTime();
 }
 
 export function showsGbp(ws: ProductFacts | null | undefined): boolean {
@@ -51,11 +65,11 @@ export const WA_DASHBOARD_PREFIX = '/dashboard/wa';
 
 /**
  * Pages a WhatsApp-only workspace may open outside the WhatsApp area —
- * account pages that are not part of the GBP product. Billing and Refer &
- * Earn sell / credit the GBP plan today, so they join this list once the
- * WhatsApp package has its own checkout.
+ * account pages that are not part of the GBP product, the CRM (shared by both
+ * products), and the page that adds the GBP tools. Billing and Refer & Earn
+ * sell / credit the GBP plan, so they appear once GBP is added.
  */
-const WA_ONLY_SHARED_PREFIXES = ['/dashboard/settings', '/dashboard/profile'];
+const WA_ONLY_SHARED_PREFIXES = ['/dashboard/settings', '/dashboard/profile', '/dashboard/add-google', '/dashboard/crm'];
 
 function underPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);

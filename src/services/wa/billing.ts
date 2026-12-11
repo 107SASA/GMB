@@ -4,8 +4,8 @@ import User from '@/models/User';
 import WaPlan from '@/models/WaPlan';
 import { getRazorpay, getRazorpayKeyId, getRazorpayMode } from '@/lib/billing/razorpay';
 import { isPlanIdUsable, savedModeUsable } from '@/lib/billing/razorpayMode';
-import { decideWaEvent, fromUnix } from '@/lib/wa/billingRules';
-import { whatsappAccessActive, workspaceProducts } from '@/lib/wa/products';
+import { decideWaEvent, fromUnix, linesAfterWaPurchase } from '@/lib/wa/billingRules';
+import { whatsappAccessActive } from '@/lib/wa/products';
 
 /**
  * WhatsApp Marketing package subscription: one monthly plan, paid by Razorpay
@@ -211,9 +211,9 @@ export async function applyWaRazorpayEvent(input: {
 
   const set = { ...decision.set };
   if (input.keepEventOrder === false) delete set['whatsappProduct.lastEventAt'];
-  if (decision.addWhatsAppLine && !workspaceProducts(b).includes('whatsapp')) {
-    // Unset productLines means GBP only: keep GBP and add WhatsApp.
-    set.productLines = [...workspaceProducts(b), 'whatsapp'];
+  if (decision.addWhatsAppLine) {
+    const next = linesAfterWaPurchase(b.productLines);
+    if (next.join(',') !== (b.productLines ?? []).join(',')) set.productLines = next;
   }
   const update: Record<string, unknown> = {};
   if (Object.keys(set).length) update.$set = set;

@@ -132,6 +132,19 @@ export function decideWaEvent(state: WaBillingState, event: WaBillingEvent): WaB
   return { action: 'ignore', reason: `event ${event.type} not used` };
 }
 
+/**
+ * Products a workspace shows once it has paid for WhatsApp: everything it
+ * already had, plus WhatsApp. Buying WhatsApp never hides anything (a free
+ * account keeps its CRM and free report). A customer who wants WhatsApp only
+ * signs up WhatsApp-only from the start (/signup?product=whatsapp).
+ * `lines` unset/empty means the original GBP-only workspace.
+ */
+export function linesAfterWaPurchase(lines: string[] | null | undefined): string[] {
+  const current = (lines ?? []).filter((l) => l === 'gbp' || l === 'whatsapp');
+  const effective = current.length ? [...new Set(current)] : ['gbp'];
+  return effective.includes('whatsapp') ? effective : [...effective, 'whatsapp'];
+}
+
 /** Razorpay unix seconds → Date (null when absent). */
 export function fromUnix(seconds: unknown): Date | null {
   return typeof seconds === 'number' && seconds > 0 ? new Date(seconds * 1000) : null;

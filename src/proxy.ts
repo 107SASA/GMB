@@ -54,7 +54,8 @@ const ACTIVE_BUSINESS_COOKIE = 'activeBusinessId';
 // before the rest of the dashboard opens. These pages stay reachable meanwhile
 // so the user isn't fully trapped.
 const INTAKE_PATH = '/dashboard/onboarding/intake';
-const INTAKE_ALLOWED_PREFIXES = [INTAKE_PATH, '/dashboard/profile', '/dashboard/billing'];
+// The GBP intake never blocks the WhatsApp package, which is bought separately.
+const INTAKE_ALLOWED_PREFIXES = [INTAKE_PATH, '/dashboard/profile', '/dashboard/billing', '/dashboard/wa'];
 
 // Only NEW workspaces (created on/after this date) are HARD-gated into the
 // intake. Workspaces that existed before are nudged with a notification instead

@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decideWaEvent, WA_RENEWAL_GRACE_DAYS } from '../../src/lib/wa/billingRules.ts';
+import { decideWaEvent, linesAfterWaPurchase, WA_RENEWAL_GRACE_DAYS } from '../../src/lib/wa/billingRules.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const now = new Date('2026-12-11T10:00:00Z');
@@ -91,4 +91,11 @@ test('an unpaid checkout that expires only clears the pending checkout, never th
   }
   const charged = decideWaEvent({ pendingSubscriptionId: 'sub_x' }, ev('subscription.pending', 'sub_x'));
   assert.equal(charged.action, 'ignore');
+});
+
+test('buying WhatsApp adds it and never hides what the workspace already had', () => {
+  assert.deepEqual(linesAfterWaPurchase(undefined), ['gbp', 'whatsapp']);
+  assert.deepEqual(linesAfterWaPurchase(['gbp']), ['gbp', 'whatsapp']);
+  assert.deepEqual(linesAfterWaPurchase(['whatsapp']), ['whatsapp']);
+  assert.deepEqual(linesAfterWaPurchase(['gbp', 'whatsapp']), ['gbp', 'whatsapp']);
 });

@@ -24,13 +24,13 @@ import type { NextConfig } from "next";
  */
 const cspReportOnly = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com https://maps.googleapis.com https://*.gstatic.com https://www.googletagmanager.com",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com https://maps.googleapis.com https://*.gstatic.com https://www.googletagmanager.com https://connect.facebook.net",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
   "media-src 'self' data: blob: https:",
-  "connect-src 'self' https://*.razorpay.com https://lumberjack.razorpay.com https://maps.googleapis.com https://api.groq.com https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com",
-  "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://accounts.google.com",
+  "connect-src 'self' https://*.razorpay.com https://lumberjack.razorpay.com https://maps.googleapis.com https://api.groq.com https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://*.facebook.com https://connect.facebook.net",
+  "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://accounts.google.com https://*.facebook.com",
   "frame-ancestors 'self'",
   "base-uri 'self'",
   "form-action 'self'",

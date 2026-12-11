@@ -11,6 +11,7 @@ import { AddWorkspaceModal } from "./AddWorkspaceModal";
 import { MaterialIcon } from "@/components/ui/MaterialIcon";
 import { toast } from 'sonner';
 import { friendlyClientMessage } from '@/lib/errors/friendlyClientMessage';
+import { workspaceProducts, type ProductLine } from '@/lib/wa/products';
 
 const AVATAR_COLORS = [
   "bg-primary",
@@ -36,27 +37,45 @@ function BusinessAvatar({ name, index, size = "md" }: { name: string; index: num
   );
 }
 
-const sidebarLinks = [
-  { name: "Dashboard", icon: "dashboard", href: "/dashboard" },
-  { name: "Audit Engine", icon: "analytics", href: "/dashboard/audit" },
-  { name: "SEO Plan", icon: "target", href: "/dashboard/seo-plan" },
-  { name: "Profile optimization", icon: "rule", href: "/dashboard/profile-optimization" },
-  { name: "Google Profile", icon: "location_on", href: "/dashboard/gbp-profile" },
-  { name: "Review Management", icon: "star", href: "/dashboard/reviews" },
-  { name: "CRM", icon: "forum", href: "/dashboard/crm" },
+type SidebarLink = {
+  name: string;
+  icon: string;
+  href: string;
+  superAdminOnly?: boolean;
+  ownerOnly?: boolean;
+  /** Shown only when the workspace has this product (lib/wa/products.ts). Unset = every workspace. */
+  product?: ProductLine;
+};
+
+const sidebarLinks: SidebarLink[] = [
+  { name: "Dashboard", icon: "dashboard", href: "/dashboard", product: "gbp" },
+  { name: "Audit Engine", icon: "analytics", href: "/dashboard/audit", product: "gbp" },
+  { name: "SEO Plan", icon: "target", href: "/dashboard/seo-plan", product: "gbp" },
+  { name: "Profile optimization", icon: "rule", href: "/dashboard/profile-optimization", product: "gbp" },
+  { name: "Google Profile", icon: "location_on", href: "/dashboard/gbp-profile", product: "gbp" },
+  { name: "Review Management", icon: "star", href: "/dashboard/reviews", product: "gbp" },
+  { name: "CRM", icon: "forum", href: "/dashboard/crm", product: "gbp" },
   // Content Generator + Content Scheduler were combined into one page (Bug
   // 14) — Existing Posts / Generate / Schedule are now tabs inside /dashboard/content.
-  { name: "Content", icon: "campaign", href: "/dashboard/content" },
+  { name: "Content", icon: "campaign", href: "/dashboard/content", product: "gbp" },
   // Success Stories deliberately NOT a sidebar link anymore (Sep 2026) — it's
   // a one-time ask (one review + one video, ever), surfaced instead via
   // SuccessStoryPrompt's popup (see components/dashboard/SuccessStoryPrompt.tsx,
   // mounted in DashboardLayout) rather than a permanent nav item for a task
   // most businesses complete once and never need again. The page itself
   // (/dashboard/success-stories) still exists — reachable from that popup.
+  // WhatsApp Marketing package (Dec 2026) — the customer's own number.
+  { name: "WhatsApp Inbox", icon: "chat", href: "/dashboard/wa/inbox", product: "whatsapp" },
+  { name: "Campaigns", icon: "send", href: "/dashboard/wa/campaigns", product: "whatsapp" },
+  { name: "Templates", icon: "article", href: "/dashboard/wa/templates", product: "whatsapp" },
+  { name: "Contacts", icon: "contacts", href: "/dashboard/wa/contacts", product: "whatsapp" },
+  { name: "WhatsApp Number", icon: "phone_iphone", href: "/dashboard/wa/number", product: "whatsapp" },
   { name: "WhatsApp AI Agent", icon: "chat", href: "/dashboard/whatsapp", superAdminOnly: true },
   { name: "Settings", icon: "settings", href: "/dashboard/settings" },
-  { name: "Billing", icon: "bar_chart", href: "/dashboard/billing", ownerOnly: true },
-  { name: "Refer & Earn", icon: "redeem", href: "/dashboard/refer", ownerOnly: true },
+  // Billing and Refer & Earn sell / credit the GBP plan — hidden for a
+  // WhatsApp-only workspace until the WhatsApp package has its own checkout.
+  { name: "Billing", icon: "bar_chart", href: "/dashboard/billing", ownerOnly: true, product: "gbp" },
+  { name: "Refer & Earn", icon: "redeem", href: "/dashboard/refer", ownerOnly: true, product: "gbp" },
   { name: "Profile", icon: "person", href: "/dashboard/profile" },
 ];
 
@@ -147,11 +166,14 @@ export function Sidebar() {
     }
   };
 
-  // Business staff (Settings → Team) never see billing.
+  // Business staff (Settings → Team) never see billing. Product tabs follow
+  // what the active workspace has: GBP, WhatsApp, or both (lib/wa/products.ts).
+  const products = workspaceProducts(activeBusiness);
   const visibleLinks = sidebarLinks.filter(
     (link) =>
-      (!(link as { superAdminOnly?: boolean }).superAdminOnly || isSuperAdmin) &&
-      !((link as { ownerOnly?: boolean }).ownerOnly && isStaff)
+      (!link.superAdminOnly || isSuperAdmin) &&
+      !(link.ownerOnly && isStaff) &&
+      (!link.product || products.includes(link.product))
   );
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -326,7 +348,7 @@ export function Sidebar() {
 
           <nav className="space-y-1">
             {visibleLinks.map((link) => {
-              const isActive = pathname === link.href;
+              const isActive = pathname === link.href || (link.href.startsWith("/dashboard/wa/") && pathname.startsWith(`${link.href}/`));
               return (
                 <Link key={link.name} href={link.href} className={navLinkClass(isActive)}>
                   <MaterialIcon name={link.icon} size={20} filled={isActive} />
@@ -341,7 +363,7 @@ export function Sidebar() {
           {/* "Support / Settings" used to duplicate the "Settings" nav item
               above (both pointed at /dashboard/settings) — removed rather
               than kept as a second link to the same page. */}
-          {!isStaff && <UpgradeCta isSuperAdmin={isSuperAdmin} />}
+          {!isStaff && products.includes("gbp") && <UpgradeCta isSuperAdmin={isSuperAdmin} />}
           <button
             onClick={handleLogout}
             className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-error hover:bg-error-container transition-all"
@@ -380,7 +402,7 @@ export function Sidebar() {
 
           <nav className="space-y-1">
             {visibleLinks.map((link) => {
-              const isActive = pathname === link.href;
+              const isActive = pathname === link.href || (link.href.startsWith("/dashboard/wa/") && pathname.startsWith(`${link.href}/`));
               return (
                 <Link
                   key={link.name}
@@ -397,7 +419,7 @@ export function Sidebar() {
         </div>
 
         <div className="mt-auto p-6 space-y-2">
-          {!isStaff && <UpgradeCta isSuperAdmin={isSuperAdmin} mobile onClick={close} />}
+          {!isStaff && products.includes("gbp") && <UpgradeCta isSuperAdmin={isSuperAdmin} mobile onClick={close} />}
           <button
             onClick={() => {
               close();

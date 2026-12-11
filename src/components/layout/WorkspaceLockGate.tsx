@@ -9,6 +9,8 @@ import {
   WORKSPACE_UNLOCKED_EVENT,
 } from '@/components/billing/useRazorpayCheckout';
 import { DurationPicker, pickDuration, getPreferredCycle, setPreferredCycle, computeSavings } from '@/components/billing/DurationPicker';
+import { useBusiness } from '@/context/BusinessContext';
+import { isWhatsAppPage, showsGbp } from '@/lib/wa/products';
 
 /**
  * Client-side lock for unsubscribed workspaces.
@@ -19,7 +21,8 @@ import { DurationPicker, pickDuration, getPreferredCycle, setPreferredCycle, com
  * exposed — the gated API routes still enforce requireModule() server-side.
  *
  * Free (never blurred) pages: the free audit hook, billing/upgrade to subscribe,
- * profile, and the post-payment intake.
+ * profile, the post-payment intake, and Refer & Earn (free customers can refer
+ * and earn free-month credit too; staff are kept out by src/proxy.ts).
  */
 const FREE_PREFIXES = [
   '/dashboard/audit',
@@ -27,6 +30,7 @@ const FREE_PREFIXES = [
   '/dashboard/upgrade',
   '/dashboard/profile',
   '/dashboard/onboarding',
+  '/dashboard/refer',
 ];
 
 function isFreePage(pathname: string): boolean {
@@ -89,6 +93,7 @@ function pageModule(pathname: string): string | null {
 
 export default function WorkspaceLockGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { activeBusiness } = useBusiness();
   const [locked, setLocked] = useState<boolean | null>(null);
   // null = whole workspace locked (or not locked); a list = only these modules' pages.
   const [restrictedOnly, setRestrictedOnly] = useState<string[] | null>(null);
@@ -126,6 +131,10 @@ export default function WorkspaceLockGate({ children }: { children: React.ReactN
   // Still checking, unlocked, or on a free page → render normally (never flash a
   // blur at a paying customer).
   if (locked !== true || isFreePage(pathname)) return <>{children}</>;
+  // The GBP plan lock never applies to the WhatsApp Marketing area (it has
+  // its own package gate, components/wa/WaShell.tsx), nor to a WhatsApp-only
+  // workspace's account pages — that customer never bought GBP.
+  if (isWhatsAppPage(pathname) || (activeBusiness && !showsGbp(activeBusiness))) return <>{children}</>;
   if (freeCrm && isFreeCrmPage(pathname)) {
     return (
       <>

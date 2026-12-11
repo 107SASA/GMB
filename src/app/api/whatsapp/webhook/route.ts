@@ -1114,21 +1114,26 @@ async function findBusinessByNumber(rawNumber: string, phoneNumberId?: string) {
 // Meta WhatsApp Cloud API (JSON payloads)
 // ---------------------------------------------------------------------------
 
+/**
+ * Two Meta apps can post here: the platform app (META_APP_SECRET, review
+ * requests) and the Tech Provider app for the WhatsApp Marketing product
+ * (META_ES_APP_SECRET). A payload signed by either is accepted.
+ */
 function verifyMetaSignature(rawBody: string, signatureHeader: string | null): boolean {
-  const appSecret = process.env.META_APP_SECRET;
-  if (!appSecret) {
+  const secrets = [process.env.META_APP_SECRET, process.env.META_ES_APP_SECRET].filter(
+    (s): s is string => !!s
+  );
+  if (secrets.length === 0) {
     if (process.env.NODE_ENV === 'production') return false;
     console.warn('[meta-webhook] META_APP_SECRET not set — skipping signature validation in development');
     return true;
   }
   if (!signatureHeader?.startsWith('sha256=')) return false;
-  const expected = crypto.createHmac('sha256', appSecret).update(rawBody, 'utf8').digest('hex');
-  const received = signatureHeader.slice('sha256='.length);
-  try {
-    return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(received, 'hex'));
-  } catch {
-    return false;
-  }
+  const received = Buffer.from(signatureHeader.slice('sha256='.length), 'hex');
+  return secrets.some((secret) => {
+    const expected = Buffer.from(crypto.createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex'), 'hex');
+    return expected.length === received.length && crypto.timingSafeEqual(expected, received);
+  });
 }
 
 /** Meta delivery receipts → keep Conversation/MessageQueue statuses current. */
@@ -1226,6 +1231,16 @@ async function handleMetaWebhook(req: Request) {
 
     for (const entry of payload.entry || []) {
       for (const change of entry.changes || []) {
+        // WhatsApp Marketing product: events for a customer's own connected
+        // number (Embedded Signup) go to its own inbox, never to the platform
+        // or legacy tenant pipelines below. Anything else returns false.
+        try {
+          const { handleProductWebhookChange } = await import('@/services/wa/webhook');
+          if (await handleProductWebhookChange(entry, change)) continue;
+        } catch (e) {
+          console.error('[meta-webhook] product number handling error:', e);
+        }
+
         // Meta can pause or reject an approved message template at any
         // time (policy violation, low quality rating, etc) — this
         // silently breaks the 24h-window retry fallback in

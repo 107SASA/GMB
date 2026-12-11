@@ -276,6 +276,8 @@ export interface IBusiness extends Document {
     /** Razorpay's own status for the subscription (active, pending, halted, cancelled…). */
     subscriptionStatus?: string;
     currentPeriodEnd?: Date;
+    /** monthly / yearly — the paying subscription's cycle (unset = monthly). */
+    billingCycle?: 'monthly' | 'yearly';
     cancelAtPeriodEnd?: boolean;
     /** Newest Razorpay event applied — older deliveries are ignored. */
     lastEventAt?: Date;
@@ -613,6 +615,7 @@ const BusinessSchema: Schema = new Schema(
           razorpayMode: { type: String, enum: ['test', 'live'] },
           subscriptionStatus: { type: String },
           currentPeriodEnd: { type: Date },
+          billingCycle: { type: String, enum: ['monthly', 'yearly'] },
           cancelAtPeriodEnd: { type: Boolean },
           lastEventAt: { type: Date },
         },

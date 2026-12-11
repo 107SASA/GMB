@@ -6,7 +6,7 @@ import { useCurrentUserRole } from '@/hooks/useCurrentUserRole';
 import { MaterialIcon } from '@/components/ui/MaterialIcon';
 
 interface BillingState {
-  plan: { displayName: string; description: string; priceInr: number; features: string[]; enabled: boolean };
+  plan: { displayName: string; description: string; priceInr: number; yearlyPriceInr: number | null; features: string[]; enabled: boolean };
   canBuy: boolean;
   accessActive: boolean;
   product: {
@@ -14,6 +14,7 @@ interface BillingState {
     source: 'manual' | 'razorpay' | null;
     accessUntil: string | null;
     currentPeriodEnd: string | null;
+    billingCycle: 'monthly' | 'yearly';
     cancelAtPeriodEnd: boolean;
     subscriptionStatus: string | null;
     checkoutPending: boolean;
@@ -52,6 +53,7 @@ export default function WaPlanCard({ mode }: { mode: 'buy' | 'manage' }) {
   const [busy, setBusy] = useState<'pay' | 'confirm' | 'cancel' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [cycle, setCycle] = useState<'monthly' | 'yearly'>('monthly');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async (confirm = false) => {
@@ -60,6 +62,14 @@ export default function WaPlanCard({ mode }: { mode: 'buy' | 'manage' }) {
     if (json.success) setState(json);
     else setError(json.error || 'Could not load the plan.');
     return json;
+  }, []);
+
+  // Monthly / yearly chosen on the website's pricing card, if any.
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('waPlanCycle');
+      if (saved === 'yearly' || saved === 'monthly') setCycle(saved);
+    } catch { /* private mode */ }
   }, []);
 
   useEffect(() => {
@@ -92,7 +102,11 @@ export default function WaPlanCard({ mode }: { mode: 'buy' | 'manage' }) {
     setNotice(null);
     setBusy('pay');
     try {
-      const res = await fetch('/api/wa/billing/checkout', { method: 'POST' });
+      const res = await fetch('/api/wa/billing/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cycle: hasYearly ? cycle : 'monthly' }),
+      });
       const json = await res.json();
       if (!res.ok || !json.success) {
         setBusy(null);
@@ -125,7 +139,7 @@ export default function WaPlanCard({ mode }: { mode: 'buy' | 'manage' }) {
   };
 
   const cancel = async () => {
-    if (!confirm('Cancel the WhatsApp plan? You keep access until the end of the month you paid for, then the WhatsApp tabs lock.')) return;
+    if (!confirm('Cancel the WhatsApp plan? You keep access until the end of the period you paid for, then the WhatsApp tabs lock.')) return;
     setBusy('cancel');
     setError(null);
     try {
@@ -133,7 +147,7 @@ export default function WaPlanCard({ mode }: { mode: 'buy' | 'manage' }) {
       const json = await res.json();
       if (!json.success) setError(json.error || 'Could not cancel.');
       else {
-        setNotice('Cancelled. Your plan stays active until the end of the paid month.');
+        setNotice('Cancelled. Your plan stays active until the end of the paid period.');
         await load();
       }
     } finally {
@@ -148,6 +162,12 @@ export default function WaPlanCard({ mode }: { mode: 'buy' | 'manage' }) {
   const { plan, product } = state;
   const canPay = isOwner || isSuperAdmin;
   const paid = product.source === 'razorpay' && state.accessActive;
+  const hasYearly = !!plan.yearlyPriceInr;
+  const chosen = hasYearly && cycle === 'yearly' ? 'yearly' : 'monthly';
+  const chosenPrice = chosen === 'yearly' ? plan.yearlyPriceInr! : plan.priceInr;
+  const per = chosen === 'yearly' ? 'year' : 'month';
+  const yearlySaving = hasYearly ? plan.priceInr * 12 - plan.yearlyPriceInr! : 0;
+  const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
   const metaNote = (
     <p className="mt-4 rounded-lg bg-surface-container px-3 py-2 text-xs text-on-surface-variant">
@@ -156,11 +176,30 @@ export default function WaPlanCard({ mode }: { mode: 'buy' | 'manage' }) {
     </p>
   );
 
-  const priceBlock = (
-    <div className="mt-4 flex items-end justify-center gap-1">
-      <span className="text-3xl font-bold text-on-surface">₹{plan.priceInr.toLocaleString('en-IN')}</span>
-      <span className="pb-1 text-sm text-on-surface-variant">/ month</span>
+  const cyclePicker = hasYearly ? (
+    <div className="mx-auto mt-4 inline-flex rounded-full border border-outline-variant bg-surface-container p-1 text-sm">
+      {(['monthly', 'yearly'] as const).map((c) => (
+        <button
+          key={c}
+          type="button"
+          onClick={() => setCycle(c)}
+          className={`rounded-full px-4 py-1.5 font-semibold transition-colors ${chosen === c ? 'bg-primary text-on-primary' : 'text-on-surface-variant'}`}
+        >
+          {c === 'monthly' ? 'Monthly' : 'Yearly'}
+          {c === 'yearly' && yearlySaving > 0 && <span className="ml-1 text-xs font-normal">(save {rupees(yearlySaving)})</span>}
+        </button>
+      ))}
     </div>
+  ) : null;
+
+  const priceBlock = (
+    <>
+      {cyclePicker && <div className="text-center">{cyclePicker}</div>}
+      <div className="mt-4 flex items-end justify-center gap-1">
+        <span className="text-3xl font-bold text-on-surface">{rupees(chosenPrice)}</span>
+        <span className="pb-1 text-sm text-on-surface-variant">/ {per}</span>
+      </div>
+    </>
   );
 
   const features = (
@@ -189,7 +228,7 @@ export default function WaPlanCard({ mode }: { mode: 'buy' | 'manage' }) {
         disabled={!!busy}
         className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-5 py-3 text-sm font-semibold text-on-primary disabled:opacity-60"
       >
-        {busy === 'pay' ? 'Opening payment…' : busy === 'confirm' ? 'Confirming payment…' : `Subscribe — ₹${plan.priceInr.toLocaleString('en-IN')} / month`}
+        {busy === 'pay' ? 'Opening payment…' : busy === 'confirm' ? 'Confirming payment…' : `Subscribe — ${rupees(chosenPrice)} / ${per}`}
       </button>
     ) : (
       <p className="mt-6 text-sm text-on-surface-variant">Ask the workspace owner to subscribe.</p>
@@ -211,7 +250,7 @@ export default function WaPlanCard({ mode }: { mode: 'buy' | 'manage' }) {
         {priceBlock}
         {features}
         {buyButton}
-        <p className="mt-3 text-xs text-on-surface-variant">Renews monthly by autopay. Cancel anytime from the Plan tab.</p>
+        <p className="mt-3 text-xs text-on-surface-variant">Renews {chosen === 'yearly' ? 'every year' : 'monthly'} by autopay. Cancel anytime from the Plan tab.</p>
         {messages}
         {metaNote}
       </div>
@@ -235,7 +274,11 @@ export default function WaPlanCard({ mode }: { mode: 'buy' | 'manage' }) {
         <div className="rounded-xl bg-surface-container px-4 py-3">
           <p className="text-xs text-on-surface-variant">Price</p>
           <p className="text-sm font-semibold text-on-surface">
-            {paid ? `₹${plan.priceInr.toLocaleString('en-IN')} / month` : product.source === 'manual' ? 'Activated by Growwmatics' : '—'}
+            {paid
+              ? product.billingCycle === 'yearly'
+                ? `${plan.yearlyPriceInr ? rupees(plan.yearlyPriceInr) : 'Yearly plan'} / year`
+                : `${rupees(plan.priceInr)} / month`
+              : product.source === 'manual' ? 'Activated by Growwmatics' : '—'}
           </p>
         </div>
         <div className="rounded-xl bg-surface-container px-4 py-3">
@@ -250,7 +293,7 @@ export default function WaPlanCard({ mode }: { mode: 'buy' | 'manage' }) {
 
       {product.status === 'past_due' && (
         <p className="mt-4 rounded-lg bg-error-container px-3 py-2 text-sm text-on-error-container">
-          The last monthly payment didn’t go through. Razorpay will retry automatically — please make sure your payment method has funds.
+          The last renewal payment didn’t go through. Razorpay will retry automatically — please make sure your payment method has funds.
         </p>
       )}
 
@@ -266,6 +309,7 @@ export default function WaPlanCard({ mode }: { mode: 'buy' | 'manage' }) {
           <p className="text-sm text-on-surface">
             {product.status === 'trial' ? 'Keep WhatsApp Marketing after your trial:' : 'Subscribe to keep WhatsApp Marketing active:'}
           </p>
+          {priceBlock}
           {buyButton}
         </div>
       )}

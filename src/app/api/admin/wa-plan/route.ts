@@ -7,7 +7,7 @@ import { toFriendlyMessage } from '@/lib/errors/friendlyMessage';
 
 export const dynamic = 'force-dynamic';
 
-/** Super admin: the WhatsApp Marketing package's monthly plan (name, price, features, on sale or not). */
+/** Super admin: the WhatsApp Marketing package's plan (name, monthly + yearly price, features, on sale or not). */
 export async function GET() {
   const auth = await requireSuperAdmin();
   if (!auth.ok) return auth.response;

@@ -8,6 +8,7 @@ interface WaPlan {
   displayName: string;
   description: string;
   priceInr: number;
+  yearlyPriceInr: number | null;
   features: string[];
   enabled: boolean;
 }
@@ -22,6 +23,7 @@ export function WaPricingCard() {
   const [plan, setPlan] = useState<WaPlan | null>(null);
   const [loading, setLoading] = useState(true);
   const [loggedIn, setLoggedIn] = useState(false);
+  const [cycle, setCycle] = useState<'monthly' | 'yearly'>('monthly');
 
   useEffect(() => {
     let cancelled = false;
@@ -42,6 +44,10 @@ export function WaPricingCard() {
   if (!plan) return null;
 
   const href = loggedIn ? '/dashboard/wa/plan' : '/signup?product=whatsapp';
+  const hasYearly = !!plan.yearlyPriceInr;
+  const yearly = hasYearly && cycle === 'yearly';
+  const price = yearly ? plan.yearlyPriceInr! : plan.priceInr;
+  const saving = hasYearly ? plan.priceInr * 12 - plan.yearlyPriceInr! : 0;
 
   return (
     <div className="bg-white rounded-xl border-2 border-[#25D366] shadow-lg p-5 sm:p-8 flex flex-col">
@@ -52,9 +58,32 @@ export function WaPricingCard() {
         </span>
       </div>
       {plan.description && <p className="text-sm text-[#3d4a3d] mb-6">{plan.description}</p>}
+      {hasYearly && (
+        <div className="inline-flex self-start rounded-lg border border-(--mkt-line) bg-[#f6f8f6] p-1 mb-5 text-sm">
+          {(['monthly', 'yearly'] as const).map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => {
+                setCycle(c);
+                // The dashboard plan page opens on the same choice (also after signing up).
+                try { localStorage.setItem('waPlanCycle', c); } catch { /* private mode */ }
+              }}
+              className={`rounded-md px-4 py-1.5 font-semibold transition-colors ${cycle === c ? 'bg-[#128C7E] text-white' : 'text-[#3d4a3d] hover:text-[#101613]'}`}
+            >
+              {c === 'monthly' ? 'Monthly' : 'Yearly'}
+              {c === 'yearly' && saving > 0 && (
+                <span className={`ml-1.5 text-xs font-normal ${cycle === c ? 'text-white/90' : 'text-[#0b7a3b]'}`}>
+                  save ₹{saving.toLocaleString('en-IN')}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="mb-2">
-        <span className="font-mkt-mono text-4xl font-semibold text-[#101613]">₹{plan.priceInr.toLocaleString('en-IN')}</span>
-        <span className="text-[#3d4a3d] text-sm"> / month</span>
+        <span className="font-mkt-mono text-4xl font-semibold text-[#101613]">₹{price.toLocaleString('en-IN')}</span>
+        <span className="text-[#3d4a3d] text-sm"> / {yearly ? 'year' : 'month'}</span>
       </div>
       <p className="text-xs text-[#6b7280] mb-6">
         WhatsApp&apos;s own message charges are billed by Meta directly to you, at Meta&apos;s rates.
@@ -83,7 +112,7 @@ export function WaPricingCard() {
         </button>
       )}
       <p className="text-xs text-[#9aa59c] mt-3 text-center">
-        Monthly autopay through Razorpay. Cancel anytime from your dashboard.
+        {yearly ? 'Yearly' : 'Monthly'} autopay through Razorpay. Cancel anytime from your dashboard.
       </p>
     </div>
   );

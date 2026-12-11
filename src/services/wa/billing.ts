@@ -8,8 +8,8 @@ import { decideWaEvent, fromUnix, linesAfterWaPurchase } from '@/lib/wa/billingR
 import { whatsappAccessActive } from '@/lib/wa/products';
 
 /**
- * WhatsApp Marketing package subscription: one monthly plan, paid by Razorpay
- * autopay, kept entirely apart from the GBP billing (its own plan document,
+ * WhatsApp Marketing package subscription: one plan, billed monthly or
+ * (when the super admin sets a yearly price) yearly, paid by Razorpay autopay, kept entirely apart from the GBP billing (its own plan document,
  * its own fields on Business.whatsappProduct, its own webhook branch).
  * Meta's message charges are not billed here — customers pay Meta directly.
  */
@@ -27,35 +27,69 @@ export const WA_PLAN_FALLBACK = {
   ],
 };
 
-/** Razorpay bills this many months before the subscription ends (10 years). */
-const TOTAL_MONTHS = 120;
+export type WaCycle = 'monthly' | 'yearly';
+
+/** Razorpay bills this many cycles before the subscription ends (10 years either way). */
+const TOTAL_CYCLES: Record<WaCycle, number> = { monthly: 120, yearly: 10 };
 
 export interface WaPlanView {
   displayName: string;
   description: string;
+  /** Monthly price. */
   priceInr: number;
+  /** Yearly price; null = no yearly option. */
+  yearlyPriceInr: number | null;
   features: string[];
   enabled: boolean;
 }
 
-export async function getWaPlan(): Promise<WaPlanView & { razorpayPlanId?: string; razorpayPlanPriceInr?: number; razorpayPlanMode?: string }> {
+export function isWaCycle(v: unknown): v is WaCycle {
+  return v === 'monthly' || v === 'yearly';
+}
+
+type StoredWaPlan = WaPlanView & {
+  razorpayPlanId?: string;
+  razorpayPlanPriceInr?: number;
+  razorpayPlanMode?: string;
+  razorpayYearlyPlanId?: string;
+  razorpayYearlyPlanPriceInr?: number;
+  razorpayYearlyPlanMode?: string;
+};
+
+export async function getWaPlan(): Promise<StoredWaPlan> {
   await dbConnect();
   const doc = await WaPlan.findOne({ key: 'whatsapp' }).lean<any>();
-  if (!doc) return { ...WA_PLAN_FALLBACK, enabled: false };
+  if (!doc) return { ...WA_PLAN_FALLBACK, yearlyPriceInr: null, enabled: false };
   return {
     displayName: doc.displayName,
     description: doc.description || '',
     priceInr: doc.priceInr,
+    yearlyPriceInr: Number.isInteger(doc.yearlyPriceInr) && doc.yearlyPriceInr > 0 ? doc.yearlyPriceInr : null,
     features: doc.features?.length ? doc.features : WA_PLAN_FALLBACK.features,
     enabled: !!doc.enabled,
     razorpayPlanId: doc.razorpayPlanId,
     razorpayPlanPriceInr: doc.razorpayPlanPriceInr,
     razorpayPlanMode: doc.razorpayPlanMode,
+    razorpayYearlyPlanId: doc.razorpayYearlyPlanId,
+    razorpayYearlyPlanPriceInr: doc.razorpayYearlyPlanPriceInr,
+    razorpayYearlyPlanMode: doc.razorpayYearlyPlanMode,
   };
 }
 
 export function publicWaPlan(p: WaPlanView): WaPlanView {
-  return { displayName: p.displayName, description: p.description, priceInr: p.priceInr, features: p.features, enabled: p.enabled };
+  return {
+    displayName: p.displayName,
+    description: p.description,
+    priceInr: p.priceInr,
+    yearlyPriceInr: p.yearlyPriceInr ?? null,
+    features: p.features,
+    enabled: p.enabled,
+  };
+}
+
+/** The price charged for one cycle, or null when that cycle isn't offered. */
+export function waCyclePrice(p: WaPlanView, cycle: WaCycle): number | null {
+  return cycle === 'yearly' ? p.yearlyPriceInr ?? null : p.priceInr;
 }
 
 export async function saveWaPlan(input: Partial<WaPlanView>, adminId: string): Promise<WaPlanView> {
@@ -64,6 +98,12 @@ export async function saveWaPlan(input: Partial<WaPlanView>, adminId: string): P
   const priceInr = Number(input.priceInr);
   if (!displayName) throw new Error('Plan name is required');
   if (!Number.isInteger(priceInr) || priceInr < 1 || priceInr > 1_000_000) throw new Error('Price must be a whole number of rupees');
+  // Yearly is optional: empty / 0 removes the yearly option.
+  const rawYearly = input.yearlyPriceInr;
+  const yearlyPriceInr = rawYearly === null || rawYearly === undefined || Number(rawYearly) === 0 ? null : Number(rawYearly);
+  if (yearlyPriceInr !== null && (!Number.isInteger(yearlyPriceInr) || yearlyPriceInr < 1 || yearlyPriceInr > 10_000_000)) {
+    throw new Error('Yearly price must be a whole number of rupees (or empty for no yearly option)');
+  }
   const features = (Array.isArray(input.features) ? input.features : [])
     .map((f) => String(f).trim().slice(0, 120))
     .filter(Boolean)
@@ -72,30 +112,44 @@ export async function saveWaPlan(input: Partial<WaPlanView>, adminId: string): P
   await dbConnect();
   await WaPlan.updateOne(
     { key: 'whatsapp' },
-    { $set: { displayName, description, priceInr, features, enabled: !!input.enabled, updatedBy: adminId } },
+    { $set: { displayName, description, priceInr, yearlyPriceInr, features, enabled: !!input.enabled, updatedBy: adminId } },
     { upsert: true }
   );
   return publicWaPlan(await getWaPlan());
 }
 
-/** The Razorpay plan for the current price and key mode, created when missing. */
-async function ensureWaRazorpayPlan(): Promise<string> {
+/** The Razorpay plan for this cycle's current price and key mode, created when missing. */
+async function ensureWaRazorpayPlan(cycle: WaCycle): Promise<string> {
   const plan = await getWaPlan();
   const mode = getRazorpayMode();
   const razorpay = getRazorpay();
   if (!mode || !razorpay) throw new WaBillingError('Payments are not set up yet. Please try again later.', 503);
-  if (isPlanIdUsable({ planId: plan.razorpayPlanId, planPriceInr: plan.razorpayPlanPriceInr, planMode: plan.razorpayPlanMode }, { priceInr: plan.priceInr, mode })) {
-    return plan.razorpayPlanId!;
-  }
+  const priceInr = waCyclePrice(plan, cycle);
+  if (!priceInr) throw new WaBillingError('The yearly plan isn’t available right now.', 409);
+  const yearly = cycle === 'yearly';
+  const stored = yearly
+    ? { planId: plan.razorpayYearlyPlanId, planPriceInr: plan.razorpayYearlyPlanPriceInr, planMode: plan.razorpayYearlyPlanMode }
+    : { planId: plan.razorpayPlanId, planPriceInr: plan.razorpayPlanPriceInr, planMode: plan.razorpayPlanMode };
+  if (isPlanIdUsable(stored, { priceInr, mode })) return stored.planId!;
+
   const rp = (await razorpay.plans.create({
-    period: 'monthly',
+    period: yearly ? 'yearly' : 'monthly',
     interval: 1,
-    item: { name: `${plan.displayName} (Monthly)`, amount: plan.priceInr * 100, currency: 'INR', description: plan.description || undefined },
+    item: {
+      name: `${plan.displayName} (${yearly ? 'Yearly' : 'Monthly'})`,
+      amount: priceInr * 100,
+      currency: 'INR',
+      description: plan.description || undefined,
+    },
   })) as { id: string };
   // Attach only if the price didn't change meanwhile; otherwise the next checkout creates its own.
   await WaPlan.updateOne(
-    { key: 'whatsapp', priceInr: plan.priceInr },
-    { $set: { razorpayPlanId: rp.id, razorpayPlanPriceInr: plan.priceInr, razorpayPlanMode: mode } }
+    yearly ? { key: 'whatsapp', yearlyPriceInr: priceInr } : { key: 'whatsapp', priceInr },
+    {
+      $set: yearly
+        ? { razorpayYearlyPlanId: rp.id, razorpayYearlyPlanPriceInr: priceInr, razorpayYearlyPlanMode: mode }
+        : { razorpayPlanId: rp.id, razorpayPlanPriceInr: priceInr, razorpayPlanMode: mode },
+    }
   );
   return rp.id;
 }
@@ -107,10 +161,12 @@ export class WaBillingError extends Error {
 }
 
 /** Opens a Razorpay subscription for this workspace and returns the widget settings. */
-export async function startWaCheckout(businessId: string, userId: string) {
+export async function startWaCheckout(businessId: string, userId: string, cycle: WaCycle = 'monthly') {
   await dbConnect();
   const plan = await getWaPlan();
   if (!plan.enabled) throw new WaBillingError('The WhatsApp package can’t be bought online yet. Please contact us.', 409);
+  const priceInr = waCyclePrice(plan, cycle);
+  if (!priceInr) throw new WaBillingError('The yearly plan isn’t available right now. Please choose monthly.', 409);
 
   const b: any = await Business.findById(businessId).select('name whatsappProduct').lean();
   if (!b) throw new WaBillingError('Workspace not found', 404);
@@ -122,13 +178,14 @@ export async function startWaCheckout(businessId: string, userId: string) {
   const razorpay = getRazorpay();
   const mode = getRazorpayMode();
   if (!razorpay || !mode) throw new WaBillingError('Payments are not set up yet. Please try again later.', 503);
-  const planId = await ensureWaRazorpayPlan();
+  const planId = await ensureWaRazorpayPlan(cycle);
 
   const sub = (await razorpay.subscriptions.create({
     plan_id: planId,
     customer_notify: 1,
-    total_count: TOTAL_MONTHS,
-    notes: { product: 'whatsapp', businessId, userId },
+    total_count: TOTAL_CYCLES[cycle],
+    // cycle: read back on activation (applyWaRazorpayEvent) to record monthly / yearly.
+    notes: { product: 'whatsapp', businessId, userId, cycle },
   })) as { id: string };
 
   await Business.updateOne(
@@ -141,12 +198,12 @@ export async function startWaCheckout(businessId: string, userId: string) {
     key: getRazorpayKeyId(),
     subscriptionId: sub.id,
     name: 'Growwmatics AI',
-    description: `${plan.displayName} — ₹${plan.priceInr} / month`,
+    description: `${plan.displayName} — ₹${priceInr} / ${cycle === 'yearly' ? 'year' : 'month'}`,
     prefill: { name: user?.name || '', email: user?.email || '', contact: user?.phone || '' },
   };
 }
 
-/** Cancels at the end of the paid month: access continues until then. */
+/** Cancels at the end of the paid period (month or year): access continues until then. */
 export async function cancelWaSubscription(businessId: string) {
   await dbConnect();
   const b: any = await Business.findById(businessId).select('whatsappProduct').lean();
@@ -214,6 +271,8 @@ export async function applyWaRazorpayEvent(input: {
   if (decision.addWhatsAppLine) {
     const next = linesAfterWaPurchase(b.productLines);
     if (next.join(',') !== (b.productLines ?? []).join(',')) set.productLines = next;
+    // The subscription's own notes say monthly or yearly (set at checkout).
+    set['whatsappProduct.billingCycle'] = input.subEntity?.notes?.cycle === 'yearly' ? 'yearly' : 'monthly';
   }
   const update: Record<string, unknown> = {};
   if (Object.keys(set).length) update.$set = set;
@@ -262,6 +321,7 @@ export async function waBillingStatus(businessId: string, opts: { heal?: boolean
       source: wp.source || null,
       accessUntil: iso(wp.accessUntil),
       currentPeriodEnd: iso(wp.currentPeriodEnd),
+      billingCycle: (wp.billingCycle === 'yearly' ? 'yearly' : 'monthly') as WaCycle,
       cancelAtPeriodEnd: !!wp.cancelAtPeriodEnd,
       subscriptionStatus: wp.subscriptionStatus || null,
       checkoutPending: !!wp.pendingSubscriptionId,

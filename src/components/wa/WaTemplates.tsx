@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { useBusiness } from '@/context/BusinessContext';
 import WaPreview from '@/components/wa/WaPreview';
 import { LANGUAGES } from '@/lib/wa/templateText';
+import { WaTemplateTypesGuide } from '@/components/wa/WaMetaGuide';
 
 export interface TemplateRow {
   id: string;
@@ -98,6 +99,9 @@ export default function WaTemplates() {
       </div>
 
       {error && <p className="rounded-lg bg-error-container px-4 py-3 text-sm text-error">{error}</p>}
+
+      {/* Opens by itself until the first template is approved. */}
+      <WaTemplateTypesGuide open={!loading && count('APPROVED') === 0} />
 
       <div className="flex flex-wrap gap-1.5">
         {([['all', `All (${templates.length})`], ['APPROVED', `Approved (${count('APPROVED')})`], ['PENDING', `Waiting (${count('PENDING') + count('IN_APPEAL')})`], ['REJECTED', `Rejected (${count('REJECTED')})`]] as const).map(([id, label]) => (

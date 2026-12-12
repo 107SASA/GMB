@@ -21,7 +21,15 @@ import {
   registerPhoneNumber,
   subscribeAppToWaba,
   unsubscribeAppFromWaba,
+  getAccountStanding,
 } from '@/services/wa/graph';
+import {
+  dailyLimitFromTier,
+  metaVerifyUrl,
+  normaliseQuality,
+  normaliseVerification,
+  type WaStanding,
+} from '@/lib/wa/standing';
 
 export interface ConnectInput {
   businessId: string;
@@ -226,4 +234,24 @@ export async function findAccountsByWabaId(wabaId: string | undefined): Promise<
   if (!wabaId) return [];
   await dbConnect();
   return WaAccount.find({ wabaId, status: { $ne: 'disconnected' } }).lean();
+}
+
+/**
+ * Verification status and daily limit straight from Meta, for the WhatsApp
+ * Number tab. Null when no number is connected or Meta can't be reached.
+ */
+export async function getWorkspaceStanding(businessId: string): Promise<WaStanding | null> {
+  const sending = await getSendingAccount(businessId).catch(() => null);
+  if (!sending) return null;
+  const raw = await getAccountStanding(sending.account.wabaId, sending.account.phoneNumberId, sending.token).catch(() => null);
+  if (!raw) return null;
+  const ownerId = raw.ownerBusinessId || sending.account.metaBusinessId || null;
+  return {
+    verification: normaliseVerification(raw.verification),
+    ownerBusinessId: ownerId,
+    ownerBusinessName: raw.ownerBusinessName || null,
+    dailyLimit: dailyLimitFromTier(raw.limitTier),
+    quality: normaliseQuality(raw.quality),
+    verifyUrl: metaVerifyUrl(ownerId),
+  };
 }

@@ -233,3 +233,35 @@ export async function listTemplates(wabaId: string, token: string): Promise<Grap
 export function deleteTemplate(wabaId: string, token: string, name: string, metaTemplateId?: string) {
   return graph('DELETE', `${wabaId}/message_templates`, token, undefined, { name, ...(metaTemplateId ? { hsm_id: metaTemplateId } : {}) });
 }
+
+// ── Account standing (verification + daily limit) ─────────────────────────────
+
+export interface RawStanding {
+  verification?: string;
+  ownerBusinessId?: string;
+  ownerBusinessName?: string;
+  limitTier?: string;
+  quality?: string;
+}
+
+/**
+ * Business verification (on the WABA) and the number's daily messaging limit
+ * and quality. Each read is separate so one missing field never hides the rest.
+ */
+export async function getAccountStanding(wabaId: string, phoneNumberId: string, token: string): Promise<RawStanding> {
+  const [waba, phone] = await Promise.all([
+    graph<any>('GET', wabaId, token, undefined, { fields: 'business_verification_status,owner_business_info' }),
+    graph<any>('GET', phoneNumberId, token, undefined, { fields: 'whatsapp_business_manager_messaging_limit,messaging_limit_tier,quality_rating' }),
+  ]);
+  // Older Graph versions only know messaging_limit_tier.
+  const phoneData = phone.ok
+    ? phone.data
+    : (await graph<any>('GET', phoneNumberId, token, undefined, { fields: 'messaging_limit_tier,quality_rating' })).data;
+  return {
+    verification: waba.data?.business_verification_status,
+    ownerBusinessId: waba.data?.owner_business_info?.id,
+    ownerBusinessName: waba.data?.owner_business_info?.name,
+    limitTier: phoneData?.whatsapp_business_manager_messaging_limit || phoneData?.messaging_limit_tier,
+    quality: phoneData?.quality_rating,
+  };
+}

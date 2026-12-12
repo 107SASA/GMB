@@ -293,6 +293,12 @@ export interface IBusiness extends Document {
   auditNurtureSentAt?: Date;
   /** When the "your report is ready" WhatsApp ping was sent (send-once guard). */
   reportReadySentAt?: Date;
+  /**
+   * A free report a super admin generated from Admin → Generate Free Report
+   * (no OTP). sendWhatsApp false = never message this business about it: the
+   * "report ready" message and the sales follow-up both skip it.
+   */
+  adminFreeReport?: { createdBy?: unknown; createdAt?: Date; sendWhatsApp?: boolean; auditId?: string };
   /** Owner opted out of the weekly SEO-plan progress summary. */
   weeklySummaryOptOut?: boolean;
   // ADDITIVE — post-payment intake. Rich marketing info collected right after a
@@ -638,6 +644,18 @@ const BusinessSchema: Schema = new Schema(
     // ADDITIVE — when the post-audit WhatsApp sales nurture was sent (send-once).
     auditNurtureSentAt: { type: Date },
     reportReadySentAt: { type: Date },
+    adminFreeReport: {
+      type: new Schema(
+        {
+          createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
+          createdAt: { type: Date },
+          sendWhatsApp: { type: Boolean },
+          auditId: { type: String },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
     weeklySummaryOptOut: { type: Boolean },
     // ADDITIVE — post-payment intake (see IBusiness above).
     intakeCompleted: { type: Boolean, default: false },

@@ -30,6 +30,7 @@ const adminGroups = [
     links: [
       { name: 'Conversion Overview', icon: 'trending_up', href: '/admin/pipeline' },
       { name: 'Leads & Pipeline', icon: 'filter_alt', href: '/admin/leads' },
+      { name: 'Generate Free Report', icon: 'summarize', href: '/admin/free-report' },
       { name: 'Nurturing', icon: 'schedule', href: '/admin/nurture-config' },
       { name: 'WhatsApp Inbox', icon: 'forum', href: '/admin/inbox' },
       { name: 'Demos', icon: 'event_available', href: '/admin/demo-bookings' },

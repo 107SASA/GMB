@@ -27,7 +27,8 @@ import { checkRateLimit } from '@/lib/rateLimit';
 
 // 'STOP MESSAGES' is the opt-out quick-reply button on the Super Admin
 // templates sent to leads (Leads & Pipeline → Send WhatsApp).
-export const OPT_OUT_KEYWORDS = ['STOP', 'UNSUBSCRIBE', 'CANCEL', 'STOP MESSAGES'] as const;
+// 'STOP PROMOTIONS' = the "Stop promotions" quick-reply button on WhatsApp Marketing templates (lib/wa/templateText.ts STOP_BUTTON).
+export const OPT_OUT_KEYWORDS = ['STOP', 'UNSUBSCRIBE', 'CANCEL', 'STOP MESSAGES', 'STOP PROMOTIONS'] as const;
 export const OPT_OUT_RETRY_EVENT = 'whatsapp/opt-out.retry';
 
 export function isOptOutKeyword(body: string | null | undefined): boolean {

@@ -180,5 +180,7 @@ test('the "Stop messages" button on the template opts the person out, like STOP'
   const { isOptOutKeyword } = await import('../../src/services/messaging/inboundOptOut');
   assert.equal(isOptOutKeyword('Stop messages'), true);
   assert.equal(isOptOutKeyword('STOP'), true);
+  // Tapping the "Stop promotions" button on a WhatsApp Marketing template arrives as that text.
+  assert.equal(isOptOutKeyword('Stop promotions'), true);
   assert.equal(isOptOutKeyword('please stop sending the report link'), false, 'only the exact words');
 });

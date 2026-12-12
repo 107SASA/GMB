@@ -235,6 +235,12 @@ export default function WaTemplateBuilder() {
                 </button>
               ))}
             </div>
+            <p className="mt-2 text-xs text-on-surface-variant">
+              {form.category === 'UTILITY'
+                ? 'Utility must not sell anything — an offer or discount makes WhatsApp change it to Marketing (higher charge) or reject it.'
+                : 'Marketing costs more per message and goes only to people who agreed to promotions. Keep the “Stop promotions” button.'}{' '}
+              <a href="/dashboard/wa/templates" className="font-semibold text-primary underline">See the full guide</a>
+            </p>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">

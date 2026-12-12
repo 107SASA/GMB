@@ -20,6 +20,24 @@ test('the API is super-admin only and requires an explicit WhatsApp choice', () 
   assert.match(src, /typeof body\.sendWhatsApp !== 'boolean'/);
 });
 
+test('the send-later API is super-admin only and always sends', () => {
+  const src = read('src/app/api/admin/free-report/send/route.ts');
+  assert.match(src, /await requireSuperAdmin\(\)[\s\S]*if \(!auth\.ok\) return auth\.response[\s\S]*addOwnerAndMaybeSend\(/);
+  assert.match(src, /send: true/);
+});
+
+test('generating never logs the admin in as the owner', () => {
+  const src = read('src/services/admin/adminFreeReport.ts').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  // provisionShadowAccount creates a session + cookie for the caller.
+  assert.doesNotMatch(src, /provisionShadowAccount|createSession|cookies\(\)/);
+});
+
+test('no number is needed to generate; sending needs one', () => {
+  const src = read('src/services/admin/adminFreeReport.ts');
+  assert.match(src, /if \(input\.sendWhatsApp && !phone\) return \{ ok: false/);
+  assert.match(src, /if \(phone\) \{/);
+});
+
 test('the choice is stamped before the report starts; the phone is never marked verified', () => {
   const src = read('src/services/admin/adminFreeReport.ts');
   const stamp = src.indexOf("adminFreeReport: { createdBy");
@@ -32,12 +50,13 @@ test('the choice is stamped before the report starts; the phone is never marked 
 
 test('both WhatsApp senders skip a report the admin chose not to send', () => {
   const src = read('src/services/inngest/functions.ts');
-  const guards = src.match(/adminFreeReport\?\.sendWhatsApp === false && business\.adminFreeReport\.auditId === String\(audit\._id\)/g) || [];
+  const guards = src.match(/adminFreeReport\?\.sendWhatsApp === false && \(!business\.adminFreeReport\.auditId \|\| business\.adminFreeReport\.auditId === String\(audit\._id\)\)/g) || [];
   assert.equal(guards.length, 2, 'report-ready and the sales nurture must both check the admin choice');
 });
 
-test('the admin page asks the WhatsApp question before generating', () => {
+test('the admin page asks for the number only when sending', () => {
   const src = read('src/components/admin/AdminFreeReport.tsx');
-  assert.match(src, /Send the report to the owner on WhatsApp\?/);
-  assert.match(src, /sendWhatsApp === null\) return setError/);
+  assert.match(src, /Send it to the owner on WhatsApp\?/);
+  assert.match(src, /if \(sendWhatsApp && !phone\.trim\(\)\) return setError/);
+  assert.match(src, /\/api\/admin\/free-report\/send/);
 });

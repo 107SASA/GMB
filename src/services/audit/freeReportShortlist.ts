@@ -19,7 +19,7 @@
  * seo/keywordSet), so the free report's keywords carry over when the owner
  * connects Google.
  */
-import { buildCandidates, isGenericCategory } from '../seo/keywordResearch.ts';
+import { buildCandidates, isGenericCategory, placeKey } from '../seo/keywordResearch.ts';
 import { serviceId, words } from '../seo/ids.ts';
 import { evidenceStem, evidenceWords, isSpellingFixOf, type OfferFamily } from './businessUnderstanding.ts';
 import type { VerifiedService } from '../seo/trackedKeywords.ts';
@@ -48,6 +48,27 @@ const KIND_WORDS = new Set([
   'supplier', 'suppliers', 'wholesaler', 'wholesalers', 'exporter', 'exporters', 'for', 'and', 'the', 'with', 'from',
   'best', 'top', 'cheap', 'local', 'professional', 'expert', 'experts', 'near me',
 ]);
+
+/**
+ * Words that say how a business works, not what it sells. A phrase made only
+ * of these (plus kind words) names no offer, and nobody searches for it: "service
+ * management", "solutions", "products", "support services". Kept whenever a
+ * real offer word is with them ("computer support", "wedding planning").
+ */
+const VAGUE_WORDS = new Set([
+  'management', 'manage', 'solution', 'solutions', 'support', 'consulting', 'consultancy', 'consultant', 'consultants',
+  'product', 'products', 'work', 'works', 'system', 'systems', 'maintenance', 'general', 'other', 'others', 'quality',
+  'customer', 'customers', 'client', 'clients', 'business', 'businesses', 'project', 'projects', 'integration',
+  'planning', 'operation', 'operations', 'facility', 'facilities', 'about', 'contact', 'gallery', 'career', 'careers',
+  'blog', 'team', 'more', 'all', 'our', 'new', 'latest', 'portfolio', 'industry', 'industries', 'commercial',
+  'residential', 'corporate', 'enquiry', 'inquiry', 'offer', 'offers', 'package', 'packages', 'plan', 'plans',
+]);
+
+/** True for a phrase with no offer word: only vague / kind words ("service management"). */
+export function isVagueOffer(phrase: string): boolean {
+  const ws = words(placeKey(phrase)).filter((w) => !KIND_WORDS.has(w));
+  return ws.length > 0 && ws.every((w) => VAGUE_WORDS.has(w));
+}
 
 const MAKER_WORD = /\b(manufacturer|manufacturers|supplier|suppliers|wholesaler|wholesalers|exporter|exporters|factory)\b/i;
 const SHOP_WORD = /\b(shop|store|showroom|mart|dealer|dealers)\b/i;
@@ -113,7 +134,7 @@ export function freeReportServices(input: {
   const india = !input.country || /^(in|ind|india)$/i.test(String(input.country).trim());
   const add = (name: string, source: VerifiedService['source']) => {
     const n = india ? indianSpelling(tidy(name)) : tidy(name);
-    if (!n || n.split(' ').length > 6 || isWrongTrade(n)) return;
+    if (!n || n.split(' ').length > 6 || isWrongTrade(n) || isVagueOffer(n)) return;
     const id = serviceId(n);
     if (seen.has(id)) return;
     seen.add(id);
@@ -140,8 +161,8 @@ export function freeReportServices(input: {
 
 /** The offer words of a phrase: places, "near me" and kind words removed. */
 function offerWords(phrase: string, places: string[]): string[] {
-  let t = ` ${tidy(phrase)} `;
-  for (const p of places.map(tidy).filter((x) => x.length >= 3)) t = t.split(` ${p} `).join(' ');
+  let t = ` ${placeKey(phrase)} `;
+  for (const p of places.map(placeKey).filter((x) => x.length >= 3)) t = t.split(` ${p} `).join(' ');
   t = t.replace(/\bnear me\b/g, ' ');
   return words(t).filter((w) => w.length >= 3 && !KIND_WORDS.has(w));
 }
@@ -282,8 +303,8 @@ export function freeReportCandidates(input: {
   // Google's ideas come country-wide ("yoga", "yoga classes"): an idea with
   // no place gets the city ("yoga mohali"); one naming another town is not
   // grounded (that town is not in the business's words) and is dropped.
-  const city = tidy(input.city);
-  const hasPlace = (k: string) => NEAR_ME.test(k) || places.some((p) => p && ` ${tidy(k)} `.includes(` ${tidy(p)} `));
+  const city = placeKey(input.city);
+  const hasPlace = (k: string) => NEAR_ME.test(k) || places.some((p) => p && ` ${placeKey(k)} `.includes(` ${placeKey(p)} `));
   const ideas = (input.ideas || [])
     .filter((i) => groundedInBusiness(i.keyword, input.evidence, places) && keepsAServiceHead(i.keyword, input.services, places))
     .map((i) => (hasPlace(i.keyword) || !city ? i : { keyword: `${tidy(i.keyword)} ${city}`, volume: null }));
@@ -306,7 +327,10 @@ export function freeReportCandidates(input: {
 
 const searches = (k: ScoredKeyword) => k.volume.city ?? k.volume.country ?? k.ideaVolume ?? 0;
 const hasSearches = (k: ScoredKeyword) => (searches(k) ?? 0) > 0;
-const inPlace = (k: ScoredKeyword, place: string) => !!place && ` ${k.keyword} `.includes(` ${tidy(place)} `);
+// Keywords are cleaned (no punctuation), so the place is too: "Varai T. Need"
+// must match "resort hotel varai t need" (Dec 2026: the dot dropped every
+// city phrase and left one "restaurants near me").
+const inPlace = (k: ScoredKeyword, place: string) => !!placeKey(place) && ` ${placeKey(k.keyword)} `.includes(` ${placeKey(place)} `);
 
 /**
  * Step 5 — the keywords to rank-check, in priority order:

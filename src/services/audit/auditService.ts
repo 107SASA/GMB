@@ -253,13 +253,19 @@ async function processAuditJobInner(auditId: string) {
         earlyLocalities = await require('./localities').fetchNearbyLocalities(business.coordinates, { limit: 8 });
       } catch { /* address city below */ }
     }
-    const resolvedCity: string = require('./businessUnderstanding').searchCityName(
+    const localityCity: string = require('./businessUnderstanding').searchCityName(
       audit.city || business.city || earlyLocalities?.resolvedCity || (() => {
         if (!business.address) return '';
         const parts = business.address.split(',').map((p: string) => p.trim()).filter(Boolean);
         return parts.length >= 3 ? (parts[parts.length - 3] || '') : (parts[parts.length - 1] || '');
       })(),
     );
+    // A records name ("Varai T. Need") is never a search town: use the town in
+    // the address Google Ads knows ("Karjat"), so keywords read as people search.
+    const resolvedCity: string = await require('./areaDemand').searchTown({
+      city: localityCity, address: business.address, state: business.state, country: business.country,
+    }).catch(() => localityCity);
+    if (resolvedCity !== localityCity) console.log(`[auditService] search town: "${resolvedCity}" (Google's locality "${localityCity}")`);
     // ── S0: the business's real Google listing (docs/FREE_REPORT_REBUILD_PLAN.md) ─
     // The sign-up form saves Google Places' rough type ("Services",
     // "Manufacturer", "Medical Clinic"); the listing shows the category the

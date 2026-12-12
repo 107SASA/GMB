@@ -105,6 +105,71 @@ export function pickAdsLocations(rows: AdsLocation[], place: { city?: string | n
   return out;
 }
 
+// Revenue-record abbreviations Google keeps in Indian village names:
+// "Varai T. Need" (Tarf), "Ner Tal. Haveli" (Taluka), "Wadi Tq. Kalamb".
+const ABBREVIATED_PLACE = /[.()/\\]|\b(t|ta|tal|tq|tarf|taluka|tehsil|teh|po|ps)\b\s+\S/i;
+
+/** Google's locality is a records name nobody types ("Varai T. Need"). Pure. */
+export function looksAbbreviatedPlace(city: string | null | undefined): boolean {
+  return !!city && ABBREVIATED_PLACE.test(String(city));
+}
+
+/** "Varai T. Need" → "Varai": the name before the records abbreviation. Pure. */
+export function plainPlaceName(city: string): string {
+  const m = String(city || '').match(/^(.*?)\s+\b(t|ta|tal|tq|tarf|taluka|tehsil|teh|po|ps)\b\.?(\s|$)/i);
+  const head = (m ? m[1] : String(city || '')).replace(/[.()/\\]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return head || String(city || '').trim();
+}
+
+/**
+ * The first town in the address that Google Ads knows as a city in the same
+ * state ("Village Varai Karjat, Varai T. Need, Maharashtra 410201" → "Karjat").
+ * null when none is. Pure — exported for tests.
+ */
+export function townFromAddress(
+  rows: AdsLocation[],
+  place: { address?: string | null; state?: string | null },
+): string | null {
+  const state = norm(place.state);
+  const parts = (r: AdsLocation) => r.name.split(',');
+  const stateOf = (r: AdsLocation) => { const p = parts(r); return norm(p.length >= 3 ? p[p.length - 2] : p[1]); };
+  const cities = new Map<string, string>();
+  for (const r of rows) {
+    if (r.type !== 'City' || (state && stateOf(r) !== state)) continue;
+    const key = norm(parts(r)[0]);
+    if (key && !cities.has(key)) cities.set(key, parts(r)[0].trim());
+  }
+  if (!cities.size) return null;
+  const skip = new Set([state, 'india'].filter(Boolean));
+  for (const segment of String(place.address || '').split(',')) {
+    const ws = norm(segment.replace(/\d+/g, ' ')).split(' ').filter(Boolean);
+    if (!ws.length || skip.has(ws.join(' '))) continue;
+    // Longest name first within a segment ("navi mumbai" before "mumbai").
+    for (let i = 0; i < ws.length; i++) {
+      for (const n of [3, 2, 1]) {
+        const key = ws.slice(i, i + n).join(' ');
+        if (ws.length - i >= n && !skip.has(key) && cities.has(key)) return cities.get(key)!;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The town to put in keywords and to count searches in. Google's locality is
+ * used as it is unless it is an abbreviated records name ("Varai T. Need") —
+ * then the town from the address Google Ads knows ("Karjat"), else the name
+ * before the abbreviation ("Varai"). Never throws.
+ */
+export async function searchTown(place: { city: string; address?: string | null; state?: string | null; country?: string | null }): Promise<string> {
+  if (!looksAbbreviatedPlace(place.city)) return place.city;
+  try {
+    const town = townFromAddress(await adsLocations(countryIsoOf(place.country)), place);
+    if (town) return town;
+  } catch { /* plain name below */ }
+  return plainPlaceName(place.city);
+}
+
 const FILLER = new Set(['best', 'top', 'near', 'me', 'in', 'at', 'nearby', 'around', 'cheap', 'good', 'no', '1']);
 
 /**

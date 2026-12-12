@@ -49,6 +49,19 @@ export function cleanKeyword(raw: unknown): string | null {
 }
 
 /**
+ * A place name as it appears inside a cleaned keyword: "Varai T. Need" →
+ * "varai t need". Compare places to keywords with this, never the raw name —
+ * cleanKeyword() drops the punctuation, so a raw "t." never matches.
+ */
+export function placeKey(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/[^\p{L}\p{N}\s'&-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+/**
  * The owner's keyword list as stored: cleaned, deduped, capped at
  * KEYWORD_LIMITS.maxOwnerKeywords. Used by every API that saves owner
  * keywords, so the cap holds no matter what the client sends.
@@ -100,7 +113,7 @@ const RELEVANCE_OF: Record<VerifiedService['source'], RelevanceSource> = {
 };
 
 const withPlace = (phrase: string, place: string) =>
-  place && !` ${phrase.toLowerCase()} `.includes(` ${place.toLowerCase()} `) ? `${phrase} ${place}` : phrase;
+  place && !` ${placeKey(phrase)} `.includes(` ${placeKey(place)} `) ? `${phrase} ${place}` : phrase;
 
 /** First meaningful word of each name, for brand / competitor-name checks. */
 function nameTokens(names: string[], generic: Set<string>): Set<string> {
@@ -138,9 +151,9 @@ export function buildCandidates(input: ResearchInput): KeywordCandidate[] {
 
   const byId = new Map<string, KeywordCandidate>();
   const order: string[] = [];
-  const places = [city, ...input.serviceAreas].map((p) => p.toLowerCase().split(',')[0].trim()).filter((p) => p.length >= 3);
+  const places = [city, ...input.serviceAreas].map((p) => placeKey(p.split(',')[0])).filter((p) => p.length >= 3);
   const localSearch = (k: string) => {
-    const t = ` ${k.toLowerCase()} `;
+    const t = ` ${placeKey(k)} `;
     return /\bnear me\b/.test(t) || places.some((p) => t.includes(` ${p} `));
   };
 
